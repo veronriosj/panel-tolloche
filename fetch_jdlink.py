@@ -1,11 +1,11 @@
 """
 Flota (telemetria de camiones de riego) -> data/jdlink.json
 Corre cada 1 hora desde GitHub Actions (.github/workflows/jdlink.yml).
-Llamadas por corrida: 1 token + 1 equipos + 3 por camion (horas motor,
+Llamadas por corrida: 1 token + 1 equipos + 3 o mas por camion (horas motor,
 horas de operacion, ultimo reporte) = 11. Si algo falla NO pisa el json anterior.
 """
 import os, sys, json, base64, requests
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 TOKEN_URL = "https://signin.johndeere.com/oauth2/aus78tnlaysMraFhC1t7/v1/token"
 API = "https://api.deere.com"
@@ -57,6 +57,21 @@ def get(url, hd):
     return r.json().get("values", [])
 
 
+def get_todo(url, hd, max_paginas=20):
+    """Trae todas las paginas (la API devuelve de a una y sin fechas arranca por lo mas viejo)."""
+    vals = []
+    for _ in range(max_paginas):
+        r = requests.get(url, headers=hd, timeout=40)
+        if r.status_code != 200:
+            raise RuntimeError(f"HTTP {r.status_code} en {url.replace(API, '')}")
+        j = r.json()
+        vals += j.get("values", [])
+        url = next((l.get("uri") for l in j.get("links", []) if l.get("rel") == "nextPage"), None)
+        if not url:
+            break
+    return vals
+
+
 def ultimo(lista, campo):
     """Registro con la fecha mas reciente (no asumo el orden de la API)."""
     lista = [x for x in lista if x.get(campo)]
@@ -78,7 +93,12 @@ def procesar_equipo(m, hd):
         e["horas_motor"] = round((h.get("reading") or {}).get("valueAsDouble", 0), 1)
         e["horas_motor_fecha"] = h["reportTime"]
 
-    t = ultimo(get(f"{base}/hoursOfOperation", hd), "endDate")
+    # Solo los ultimos 3 dias, asi el ultimo tramo es el actual y no uno de agosto
+    hasta = datetime.now(timezone.utc)
+    desde = hasta - timedelta(days=3)
+    fmt = "%Y-%m-%dT%H:%M:%S.000Z"
+    t = ultimo(get_todo(f"{base}/hoursOfOperation?startDate={desde.strftime(fmt)}"
+                        f"&endDate={hasta.strftime(fmt)}", hd), "endDate")
     if t:
         # engineState: 1 = motor encendido, 0 = apagado (confirmar contra Operations Center)
         e["tramo"] = {"inicio": t.get("startDate"), "fin": t.get("endDate"),
