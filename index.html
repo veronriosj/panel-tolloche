@@ -225,6 +225,7 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
     <div class="navgroup-title">Riego</div>
     <button class="tab active" onclick="showTab('t-riegoft',this)">Riego FT</button>
     <button class="tab" onclick="showTab('t-eficiencia',this)">Eficiencia</button>
+    <button class="tab" onclick="showTab('t-pendientes',this)">Programas pendientes</button>
     <button class="tab" onclick="showTab('t-sta',this)">Estadísticas</button>
   </div>
   <div class="navgroup">
@@ -387,6 +388,34 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
 -->
 
 <!-- STOCK REPUESTOS -->
+<div id="t-pendientes" class="panel">
+  <div class="ks" id="ks-pend"></div>
+  <div class="card">
+    <div class="ch">
+      <h3>Equipos con programas pendientes</h3>
+      <div>
+        <select id="fpend-sem" onchange="renderPendientesFT()">
+          <option value="2">Últimas 2 semanas</option>
+          <option value="4">Últimas 4 semanas</option>
+          <option value="999">Toda la campaña</option>
+        </select>
+        <button class="tbtn" onclick="exportPendientesFT()">⬇ Exportar CSV</button>
+      </div>
+    </div>
+    <div class="cb">
+      <div style="overflow-x:auto">
+        <table class="mt">
+          <thead><tr>
+            <th>Equipo</th><th>Pasadas pendientes</th><th>Lotes</th><th>Horas restantes</th><th>Días a 17 h/día</th><th>Semana más vieja</th>
+          </tr></thead>
+          <tbody id="pend-tbody"><tr><td colspan="6" style="text-align:center;color:var(--tx2)">Cargando...</td></tr></tbody>
+        </table>
+      </div>
+      <p style="font-size:.72rem;color:var(--tx2);margin-top:8px">Pendiente = pasada con menos de 100% completado (avance cargado en el panel o % cumplido del balance de Pepe). Horas restantes = horas de la pasada (metros del lote ÷ velocidad según % avance) × lo que falta. Tocá un equipo para ver el detalle por lote. Los programas vienen del balance hídrico y se actualizan con la corrida automática.</p>
+    </div>
+  </div>
+</div>
+
 <div id="t-flota" class="panel">
   <div class="card">
     <div class="ch">
@@ -962,6 +991,7 @@ function showTab(id,btn){
   if(id==="t-sta")loadChartJS(renderGraficoEficienciaFT);
   if(id==="t-rotacion")renderRotacionFT();
   if(id==="t-flota")renderFlota();
+  if(id==="t-pendientes")renderPendientesFT();
   if(id==="t-pedsta")loadChartJS(bPedStats);
   // En celular, cerrar el menú lateral al elegir una pestaña
   const sb=document.getElementById("sidebar");
@@ -3130,6 +3160,8 @@ async function fetchRiegoFT(){
     document.getElementById("rftcnt").textContent="Actualizado: "+(j.updated_at||"—");
     pobFilRiegoFT();
     filRiegoFT();
+    const pp=document.getElementById("t-pendientes");
+    if(pp&&pp.classList.contains("active"))renderPendientesFT();
   }catch(e){
     // IMPORTANTE: si falla (típico con mala señal en el celu), NO borramos lo
     // que ya estaba cargado en pantalla — eso hacía que la tabla se vaciara
@@ -3159,6 +3191,74 @@ function deduplicarRiegoFT(registros){
     }
   });
   return Object.values(porClave);
+}
+
+// ── PROGRAMAS PENDIENTES por equipo ──────────────────────────────────────────
+let PEND_ABIERTOS={};
+function nombreEqFT(e){return e==="Q1norte"?"Q1 Norte":e==="Q1sur"?"Q1 Sur":e==="Nn"?"Ñ":e;}
+function calcPendientesFT(){
+  const sel=document.getElementById("fpend-sem");
+  const nSem=sel?parseInt(sel.value,10):2;
+  const regs=deduplicarRiegoFT(riegoFTData||[]);
+  if(!regs.length)return {eqs:[],wkMin:null,wkMax:null};
+  const wkMax=Math.max(...regs.map(r=>r.wk||0));
+  const wkMin=nSem>=999?-1:wkMax-nSem+1;
+  const porEq={};
+  regs.forEach(r=>{
+    if(!r.equipo||(r.wk||0)<wkMin)return;
+    if(!r.mm||r.mm<=0)return; // pasadas en seco no cuentan
+    const pct=Math.max(0,Math.min(100,Number(pctCompletadoFT(r))||0));
+    if(pct>=100)return;
+    const h=horasDelRegistroFT(r);
+    const rest=h===null?null:h*(100-pct)/100;
+    const e=porEq[r.equipo]||(porEq[r.equipo]={equipo:r.equipo,pasadas:[],horas:0,sinHoras:0,wkMin:99});
+    e.pasadas.push({lote:r.lote,wk:r.wk,pct,horas:h,rest,mm:r.mm,avance:r.pct});
+    if(rest===null)e.sinHoras++;else e.horas+=rest;
+    e.wkMin=Math.min(e.wkMin,r.wk||0);
+  });
+  const eqs=Object.values(porEq).sort((a,b)=>b.horas-a.horas);
+  eqs.forEach(e=>e.pasadas.sort((a,b)=>(a.wk-b.wk)||String(a.lote).localeCompare(String(b.lote))));
+  return {eqs,wkMin,wkMax};
+}
+function renderPendientesFT(){
+  const tb=document.getElementById("pend-tbody");if(!tb)return;
+  const {eqs,wkMax}=calcPendientesFT();
+  const f1=v=>v.toLocaleString("es-AR",{minimumFractionDigits:1,maximumFractionDigits:1});
+  const totH=eqs.reduce((s,e)=>s+e.horas,0),totP=eqs.reduce((s,e)=>s+e.pasadas.length,0);
+  const conProg=new Set(eqs.map(e=>e.equipo)).size;
+  const libres=EQUIPOS_RIEGO_FT.filter(x=>!eqs.some(e=>e.equipo===x));
+  document.getElementById("ks-pend").innerHTML=`
+    <div class="k"><div class="val">${conProg}</div><div class="lbl">Equipos con programa pendiente</div></div>
+    <div class="k"><div class="val">${totP}</div><div class="lbl">Pasadas pendientes</div></div>
+    <div class="k"><div class="val">${f1(totH)} h</div><div class="lbl">Horas restantes en total</div></div>
+    <div class="k al"><div class="val">${libres.length}</div><div class="lbl">Equipos sin programa: ${libres.map(nombreEqFT).join(", ")||"—"}</div></div>`;
+  if(!eqs.length){tb.innerHTML='<tr><td colspan="6" style="text-align:center;color:var(--tx2)">Sin programas pendientes en el período elegido</td></tr>';return;}
+  tb.innerHTML=eqs.map(e=>{
+    const lotes=[...new Set(e.pasadas.map(p=>p.lote))];
+    const dias=e.horas/17;
+    const col=dias>7?"var(--al)":dias>4?"var(--me)":"var(--vo)";
+    const vieja=wkMax!==null&&e.wkMin<wkMax-1?' style="color:var(--al);font-weight:600"':'';
+    let h=`<tr onclick="PEND_ABIERTOS['${e.equipo}']=!PEND_ABIERTOS['${e.equipo}'];renderPendientesFT()" style="cursor:pointer">
+      <td><b>${PEND_ABIERTOS[e.equipo]?"▾":"▸"} ${nombreEqFT(e.equipo)}</b></td><td>${e.pasadas.length}</td><td>${lotes.join(", ")}</td>
+      <td><b>${f1(e.horas)} h</b>${e.sinHoras?` <span style="font-size:.7rem;color:var(--tx2)">(+${e.sinHoras} sin metros)</span>`:""}</td>
+      <td style="color:${col};font-weight:600">${f1(dias)}</td><td${vieja}>S${e.wkMin+1} · ${fechaSemanaFT(e.wkMin)}</td></tr>`;
+    if(PEND_ABIERTOS[e.equipo]){
+      h+=e.pasadas.map(p=>`<tr style="background:var(--ci);font-size:.74rem"><td></td><td>S${p.wk+1} · ${fechaSemanaFT(p.wk)}</td><td>${p.lote} · ${p.avance}% avance · ${p.mm} mm</td>
+        <td>${p.rest===null?"sin metros":f1(p.rest)+" h"}</td><td colspan="2">${p.pct}% completado${p.horas!==null?" de "+f1(p.horas)+" h":""}</td></tr>`).join("");
+    }
+    return h;
+  }).join("");
+}
+function exportPendientesFT(){
+  const {eqs}=calcPendientesFT();
+  const filas=[["Equipo","Semana","Fecha semana","Lote","% avance","mm","% completado","Horas pasada","Horas restantes"]];
+  eqs.forEach(e=>e.pasadas.forEach(p=>filas.push([nombreEqFT(e.equipo),"S"+(p.wk+1),fechaSemanaFT(p.wk),p.lote,p.avance,p.mm,p.pct,
+    p.horas===null?"":p.horas.toFixed(1).replace(".",","),p.rest===null?"":p.rest.toFixed(1).replace(".",",")])));
+  const csv="\ufeff"+filas.map(f=>f.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(";")).join("\r\n");
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+  a.download="programas_pendientes_"+new Date().toISOString().slice(0,10)+".csv";
+  document.body.appendChild(a);a.click();a.remove();
 }
 
 let SEMANAS_ELEGIDAS_RFT=[]; // selección múltiple compartida entre Riego FT y el Pareto de Eficiencia
