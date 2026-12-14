@@ -3170,11 +3170,23 @@ function esTardioFT(r){
 async function fetchRiegoFT(){
   document.getElementById("rftcnt").textContent="Actualizando...";
   try{
-    const r=await fetch("data/riego_ft.json?t="+Date.now(),{cache:"no-store"});
-    if(!r.ok)throw new Error("status "+r.status);
-    const j=await r.json();
-    riegoFTData=j.registros||[];
-    document.getElementById("rftcnt").textContent="Actualizado: "+(j.updated_at||"—");
+    // Conexión en vivo a Supabase (misma base y tabla que el Balance Hídrico de Pepe).
+    // Antes leía una foto estática en data/riego_ft.json; ahora lee la tabla real,
+    // así el panel refleja al instante lo que Agronomía/Riego cargan en el balance.
+    const SUPA_URL="https://bnaurkovjdnclxtzvdsf.supabase.co";
+    const SUPA_KEY="sb_publishable_xKVmeWVkpwJIKNW7P98wNQ_gaMppuM1";
+    const H={apikey:SUPA_KEY,Authorization:"Bearer "+SUPA_KEY};
+    let todos=[],desde=0;const paso=1000; // paginación: la tabla tiene +1000 filas
+    while(true){
+      const r=await fetch(`${SUPA_URL}/rest/v1/riegos?select=*&order=orden.asc`,{headers:{...H,"Range":`${desde}-${desde+paso-1}`,"Range-Unit":"items"},cache:"no-store"});
+      if(!r.ok)throw new Error("status "+r.status);
+      const chunk=await r.json();
+      todos=todos.concat(chunk);
+      if(chunk.length<paso)break;
+      desde+=paso;
+    }
+    riegoFTData=todos.filter(x=>!x.cancelado); // las pasadas canceladas no son riego real
+    document.getElementById("rftcnt").textContent="Actualizado en vivo (Supabase): "+new Date().toLocaleString("es-AR");
     pobFilRiegoFT();
     filRiegoFT();
     const pp=document.getElementById("t-pendientes");
