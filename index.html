@@ -114,6 +114,8 @@ header h1{font-size:1.05rem;font-weight:700}header h1 span{color:var(--vc)}
 .fil input,.fil select{padding:6px 9px;border:1px solid var(--br);border-radius:6px;font-size:.79rem;color:var(--tx);background:#fff;outline:none}
 .fil input{flex:1;min-width:140px}
 .semsel-wrap{position:relative;display:inline-block}
+.jdf{border:1px solid var(--br);background:var(--card);border-radius:16px;padding:5px 12px;cursor:pointer;font-size:.8rem}
+.jdf.on{background:var(--vo);color:#fff;border-color:var(--vo)}
 .semsel-btn{border:1px solid var(--br);background:var(--card);border-radius:5px;padding:5px 10px;cursor:pointer;font-size:.85rem}
 .semsel-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:60;background:#fff;border:1px solid var(--br);border-radius:6px;box-shadow:var(--sh);padding:6px 8px;min-width:180px;max-height:280px;overflow-y:auto;flex-direction:column;gap:1px;text-align:left}
 .semsel-menu label{display:flex;align-items:center;gap:6px;font-size:.82rem;padding:3px 2px;white-space:nowrap;cursor:pointer}
@@ -425,6 +427,7 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
       <span id="flota-sync" style="font-size:.72rem;color:var(--tx2)">Cargando...</span>
     </div>
     <div class="cb">
+      <div id="flota-filtros" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
       <div style="overflow-x:auto">
         <table class="mt">
           <thead><tr>
@@ -1019,6 +1022,20 @@ function fechaFlota(iso){
   if(isNaN(d))return "—";
   return d.toLocaleString("es-AR",{timeZone:"America/Argentina/Buenos_Aires",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false});
 }
+let FLOTA_FILTRO="todos";
+function estadoFlota(e,ahora){
+  // "on" = encendido, "off" = apagado, "nd" = sin datos de tramo
+  if(!e.tramo)return {k:"nd"};
+  const rep=e.ultimo_reporte?new Date(e.ultimo_reporte).getTime():null;
+  const fin=e.tramo.fin?new Date(e.tramo.fin).getTime():null;
+  const ref=rep||ahora;
+  const vigente=fin!==null&&fin>=ref-90*60000;
+  const viejo=fin!==null&&ref-fin>3*86400000;
+  if(e.tramo.estado===1&&vigente)return {k:"on",desde:e.tramo.inicio,viejo};
+  if(e.tramo.estado===1)return {k:"off",desde:e.tramo.fin,viejo};
+  return {k:"off",desde:e.tramo.inicio||e.tramo.fin,viejo};
+}
+function setFiltroFlota(f){FLOTA_FILTRO=f;renderFlota();}
 function renderFlota(){
   const tb=document.getElementById("flota-tbody");
   const sync=document.getElementById("flota-sync");
@@ -1033,7 +1050,16 @@ function renderFlota(){
     sync.textContent="Actualizado: "+fechaFlota(u.toISOString());
   }
   const ahora=Date.now();
-  tb.innerHTML=flotaData.equipos.map(e=>{
+  const cnt={todos:0,on:0,off:0,nd:0};
+  flotaData.equipos.forEach(e=>{cnt.todos++;cnt[estadoFlota(e,ahora).k]++;});
+  const fb=document.getElementById("flota-filtros");
+  if(fb){
+    const op=[["todos","Todos"],["on","🟢 Encendidos"],["off","⚪ Apagados"]];
+    if(cnt.nd)op.push(["nd","Sin datos"]);
+    fb.innerHTML=op.map(([k,t])=>`<button type="button" class="jdf${FLOTA_FILTRO===k?" on":""}" onclick="setFiltroFlota('${k}')">${t} (${cnt[k]})</button>`).join("");
+  }
+  const lista=flotaData.equipos.filter(e=>FLOTA_FILTRO==="todos"||estadoFlota(e,ahora).k===FLOTA_FILTRO);
+  tb.innerHTML=lista.map(e=>{
     const rep=e.ultimo_reporte?new Date(e.ultimo_reporte).getTime():null;
     const horasSin=rep?(ahora-rep)/3600000:null;
     const col=horasSin===null?"var(--tx2)":horasSin>72?"var(--al)":horasSin>24?"var(--me)":"var(--vo)";
@@ -1041,21 +1067,15 @@ function renderFlota(){
     let tramo="—";
     if(e.tramo){
       // Encendido solo si el último tramo es de encendido y llega hasta el último reporte (90 min de margen)
-      const fin=e.tramo.fin?new Date(e.tramo.fin).getTime():null;
-      const ref=rep||ahora;
-      const vigente=fin!==null&&fin>=ref-90*60000;
-      let txt,desde;
-      if(e.tramo.estado===1&&vigente){txt="🟢 Encendido";desde=e.tramo.inicio;}
-      else if(e.tramo.estado===1){txt="⚪ Apagado";desde=e.tramo.fin;}
-      else{txt="⚪ Apagado";desde=e.tramo.inicio||e.tramo.fin;}
-      const viejo=fin!==null&&ref-fin>3*86400000;
+      const est=estadoFlota(e,ahora),desde=est.desde,viejo=est.viejo;
+      const txt=est.k==="on"?"🟢 Encendido":"⚪ Apagado";
       tramo=txt+'<br><span style="font-size:.72rem;color:var(--tx2)">'+(viejo?'sin tramos en los últimos 3 días':'desde '+fechaFlota(desde))+"</span>";
     }
     const ub=(e.lat!=null&&e.lon!=null&&(e.lat!==0||e.lon!==0))
       ?'<a href="https://www.google.com/maps?q='+e.lat+","+e.lon+'" target="_blank" rel="noopener">Ver en mapa</a>':"—";
     return '<tr><td><b>'+escFlota(e.nombre)+'</b></td><td>'+escFlota(e.modelo)+'</td><td>'+hm+'</td><td>'+tramo+
       '</td><td style="color:'+col+';font-weight:600">'+fechaFlota(e.ultimo_reporte)+'</td><td>'+ub+'</td></tr>';
-  }).join("")||'<tr><td colspan="6" style="text-align:center;color:var(--tx2)">Sin equipos</td></tr>';
+  }).join("")||'<tr><td colspan="6" style="text-align:center;color:var(--tx2)">Ningún equipo en este estado</td></tr>';
 
 }
 
