@@ -534,7 +534,10 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
       <h3>Programas de riego — Balance Hídrico FT
         <button onclick="fetchRiegoFT()" title="Actualizar ahora" style="margin-left:8px;border:1px solid var(--br);background:var(--card);border-radius:5px;padding:2px 8px;cursor:pointer;font-size:.85rem">🔄</button>
       </h3>
-      <span id="rftcnt" style="font-size:.75rem;color:var(--tx2)">Cargando...</span>
+      <span style="display:flex;align-items:center;gap:10px">
+        <button onclick="exportarRiegoFT()" style="border:1px solid var(--br);background:var(--card);border-radius:5px;padding:4px 10px;cursor:pointer;font-size:.8rem">⬇ Exportar Excel</button>
+        <span id="rftcnt" style="font-size:.75rem;color:var(--tx2)">Cargando...</span>
+      </span>
     </div>
     <div class="cb">
       <div class="fil">
@@ -2571,20 +2574,38 @@ async function guardarMiguelContacto(){
   await guardarYAvisarTurnos();
 }
 
+// ── CUMPLIMIENTO: se guarda directo en el Supabase de Pepe (tabla riegos, columna cumpl) ──
+// Este panel no tiene base propia: es un espejo. Lo que carga el operario acá lo ve
+// Pepe en su Balance Hídrico y viceversa. Sin login (misma clave pública que usa Pepe).
+const RIEGO_SUPA_URL="https://bnaurkovjdnclxtzvdsf.supabase.co";
+const RIEGO_SUPA_KEY="sb_publishable_xKVmeWVkpwJIKNW7P98wNQ_gaMppuM1";
 async function guardarAvanceRiegoFT(id,valor,inputEl){
+  const fila=(riegoFTData||[]).find(x=>String(x.id)===String(id));
+  const previo=fila&&fila.cumpl?fila.cumpl:"";
   let v=parseFloat(valor);
-  if(isNaN(v)){ AVANCE_RIEGO_FT[id]=null; }
-  else{ v=Math.max(0,Math.min(100,v)); AVANCE_RIEGO_FT[id]=v; if(inputEl)inputEl.value=v; }
+  if(isNaN(v)){ if(inputEl)inputEl.value=previo; return; } // vacío o texto: no se guarda
+  v=Math.round(Math.max(0,Math.min(100,v)));
+  if(inputEl){inputEl.value=v;inputEl.disabled=true;}
   try{
-    await guardarEstadosTarea(null,id);
+    const r=await fetch(`${RIEGO_SUPA_URL}/rest/v1/riegos?id=eq.${encodeURIComponent(id)}`,{
+      method:"PATCH",
+      headers:{apikey:RIEGO_SUPA_KEY,Authorization:"Bearer "+RIEGO_SUPA_KEY,"Content-Type":"application/json",Prefer:"return=representation"},
+      body:JSON.stringify({cumpl:v})
+    });
+    if(!r.ok)throw new Error("status "+r.status);
+    const filas=await r.json();
+    if(!Array.isArray(filas)||filas.length!==1)throw new Error("la base no aceptó el cambio");
+    if(fila)fila.cumpl=v; // actualiza la pantalla al instante
     if(inputEl){
+      inputEl.disabled=false;
       inputEl.style.borderColor="#16a34a";
-      setTimeout(()=>{inputEl.style.borderColor="";},1200);
+      setTimeout(()=>{inputEl.style.borderColor="";},1500);
     }
+    filRiegoFT();
   }catch(e){
-    console.error("No se pudo guardar el avance:",e);
-    if(inputEl)inputEl.style.borderColor="#d93025";
-    alert("No se pudo guardar el avance, intentá de nuevo.");
+    console.error("No se pudo guardar el cumplimiento:",e);
+    if(inputEl){inputEl.disabled=false;inputEl.value=previo;inputEl.style.borderColor="#d93025";}
+    alert("No se pudo guardar el % cumplido. Revisá la conexión e intentá de nuevo.");
   }
 }
 
@@ -2759,9 +2780,7 @@ function horasDelRegistroFT(r){
 // % completado de un registro: prioriza el Avance real cargado por el operario;
 // si no está cargado, usa el % en Balance Hídrico (cumpl)
 function pctCompletadoFT(r){
-  const av=AVANCE_RIEGO_FT[claveAvanceFT(r)];
-  if(av!==undefined&&av!==null&&av!=="")return av;
-  return r.cumpl||0;
+  return r.cumpl||0; // el % cumplido vive en el Supabase de Pepe (columna cumpl)
 }
 
 // Específica para Eficiencia/Pareto/mm-por-ha: usa el % de avance tal como lo
@@ -3163,8 +3182,7 @@ function diasVencidaSemanaFT(wk){
 }
 function esTardioFT(r){
   const pendiente=(r.cumpl||0)===0;
-  const sinAvanceCargado=AVANCE_RIEGO_FT[claveAvanceFT(r)]===undefined||AVANCE_RIEGO_FT[claveAvanceFT(r)]===null||AVANCE_RIEGO_FT[claveAvanceFT(r)]==="";
-  return pendiente&&sinAvanceCargado&&diasVencidaSemanaFT(r.wk)>=3;
+  return pendiente&&diasVencidaSemanaFT(r.wk)>=3;
 }
 
 async function fetchRiegoFT(){
@@ -3173,8 +3191,7 @@ async function fetchRiegoFT(){
     // Conexión en vivo a Supabase (misma base y tabla que el Balance Hídrico de Pepe).
     // Antes leía una foto estática en data/riego_ft.json; ahora lee la tabla real,
     // así el panel refleja al instante lo que Agronomía/Riego cargan en el balance.
-    const SUPA_URL="https://bnaurkovjdnclxtzvdsf.supabase.co";
-    const SUPA_KEY="sb_publishable_xKVmeWVkpwJIKNW7P98wNQ_gaMppuM1";
+    const SUPA_URL=RIEGO_SUPA_URL, SUPA_KEY=RIEGO_SUPA_KEY;
     const H={apikey:SUPA_KEY,Authorization:"Bearer "+SUPA_KEY};
     let todos=[],desde=0;const paso=1000; // paginación: la tabla tiene +1000 filas
     while(true){
@@ -3198,6 +3215,46 @@ async function fetchRiegoFT(){
     // los datos anteriores tal cual y solo avisamos del error.
     console.warn("No se pudo actualizar Riego FT, se mantienen los datos anteriores:",e);
     document.getElementById("rftcnt").textContent="⚠ No se pudo actualizar (se mantiene lo último cargado)";
+  }
+}
+
+// Exporta a Excel lo que se ve en la tabla (respeta filtros). SheetJS se carga recién al exportar.
+async function exportarRiegoFT(){
+  const filas=window._riegoFTOrd||[];
+  if(!filas.length){alert("No hay programas para exportar.");return;}
+  const datos=filas.map(r=>{
+    const h=horasDelRegistroFT(r);
+    return {
+      "Lote":r.lote||"",
+      "Semana":"S"+((r.wk??0)+1),
+      "Inicio de semana":fechaSemanaFT(r.wk),
+      "Equipo":r.equipo||"",
+      "% Avance programado":r.pct??"",
+      "mm":r.mm??"",
+      "Horas":h!==null?Math.round(h*10)/10:"",
+      "% Cumplido":r.cumpl||0,
+      "Autor":r.autor||""
+    };
+  });
+  const fecha=new Date().toISOString().slice(0,10);
+  try{
+    if(!window.XLSX){
+      await new Promise((ok,err)=>{
+        const sc=document.createElement("script");
+        sc.src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+        sc.onload=ok;sc.onerror=err;document.head.appendChild(sc);
+      });
+    }
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(datos),"Programas de riego");
+    XLSX.writeFile(wb,`programas_riego_FT_${fecha}.xlsx`);
+  }catch(e){
+    // Sin conexión a la librería: se baja como CSV (Excel lo abre igual)
+    const cols=Object.keys(datos[0]);
+    const csv=[cols.join(";")].concat(datos.map(d=>cols.map(c=>`"${String(d[c]).replace(/"/g,'""')}"`).join(";"))).join("\n");
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
+    a.download=`programas_riego_FT_${fecha}.csv`;a.click();
   }
 }
 
@@ -3454,6 +3511,7 @@ function renderRiegoFT(){
     return (b.created_at||"").localeCompare(a.created_at||"");
   });
   const bd="border-right:1px solid var(--br)";
+  window._riegoFTOrd=ord; // lo que se ve en pantalla, para Exportar
   document.getElementById("tb-riegoft").innerHTML=ord.length?ord.map(r=>{
     // El congelamiento (mostrar el % fijo en vez de un input) solo aplica a pasadas
     // anteriores a la semana del 13-jul (wk=9). De esa semana en adelante, el campo
@@ -3465,7 +3523,7 @@ function renderRiegoFT(){
     const clave=claveAvanceFT(r);
     const celdaAvance=yaConfirmado
       ? `<td style="${bd}">${r.cumpl}%</td>`
-      : `<td style="${bd}"><input type="number" min="0" max="100" step="1" value="${AVANCE_RIEGO_FT[clave]??''}" placeholder="0-100"
+      : `<td style="${bd}"><input type="number" min="0" max="100" step="1" value="${r.cumpl?r.cumpl:''}" placeholder="0-100"
           style="width:70px;padding:4px 6px;border:1px solid var(--br);border-radius:5px"
           onchange="guardarAvanceRiegoFT('${clave}',this.value,this)">%</td>`;
 
@@ -3597,9 +3655,7 @@ function renderMapaFT(){
       const nombreEstado={verde:"✅ Completado",amarillo:"🟡 Pendiente, en plazo",rojo:"⚠️ Tardío",gris:"⚪ Sin programa"}[estado];
       let html=`<b>${feature.properties.lote}</b><br>${nombreEstado}<br>Superficie: ${areaTxt}`;
       if(detalle){
-        html+=`<br>Semana: S${(detalle.wk??0)+1} · ${fechaSemanaFT(detalle.wk)}<br>Equipo: ${detalle.equipo||"—"}<br>% Avance: ${detalle.pct??"—"}%<br>% en Balance Hídrico: ${detalle.cumpl??0}%`;
-        const av=AVANCE_RIEGO_FT[claveAvanceFT(detalle)];
-        if(av!==undefined&&av!==null&&av!=="")html+=`<br>Avance real: ${av}%`;
+        html+=`<br>Semana: S${(detalle.wk??0)+1} · ${fechaSemanaFT(detalle.wk)}<br>Equipo: ${detalle.equipo||"—"}<br>% Avance: ${detalle.pct??"—"}%<br>% cumplido: ${detalle.cumpl??0}%`;
       }
       layer.bindPopup(html);
     }
@@ -3799,7 +3855,7 @@ function renderPruebaER(){
 
   tbody.innerHTML=filas.length?filas.map(r=>{
     const avanceDet=avancesDetectados.get(r);
-    const avanceManual=AVANCE_RIEGO_FT[claveAvanceFT(r)];
+    const avanceManual=r.cumpl>0?r.cumpl:undefined;
     const horasTeoricas=horasDelRegistroFT(r);
     return `<tr>
       <td>${r.lote||"—"}</td><td>S${(r.wk??0)+1} · ${fechaSemanaFT(r.wk)}</td><td>${r.equipo||"—"}</td>
