@@ -113,6 +113,12 @@ header h1{font-size:1.05rem;font-weight:700}header h1 span{color:var(--vc)}
 .fil{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:11px}
 .fil input,.fil select{padding:6px 9px;border:1px solid var(--br);border-radius:6px;font-size:.79rem;color:var(--tx);background:#fff;outline:none}
 .fil input{flex:1;min-width:140px}
+.semsel-wrap{position:relative;display:inline-block}
+.semsel-btn{border:1px solid var(--br);background:var(--card);border-radius:5px;padding:5px 10px;cursor:pointer;font-size:.85rem}
+.semsel-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:60;background:#fff;border:1px solid var(--br);border-radius:6px;box-shadow:var(--sh);padding:6px 8px;min-width:180px;max-height:280px;overflow-y:auto;flex-direction:column;gap:1px;text-align:left}
+.semsel-menu label{display:flex;align-items:center;gap:6px;font-size:.82rem;padding:3px 2px;white-space:nowrap;cursor:pointer}
+.semsel-quick{display:flex;gap:8px;font-size:.74rem;padding:2px 2px 6px;border-bottom:1px solid var(--br);margin-bottom:4px}
+.semsel-quick a{color:var(--vo);cursor:pointer;text-decoration:underline}
 table.mt{width:100%;border-collapse:collapse;font-size:.79rem}
 table.mt thead th{background:var(--vo);color:#fff;padding:7px 9px;text-align:left;font-size:.72rem;cursor:pointer}
 table.mt thead th:hover{background:var(--v)}
@@ -394,11 +400,7 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
     <div class="ch">
       <h3>Equipos con programas pendientes</h3>
       <div>
-        <select id="fpend-sem" onchange="renderPendientesFT()">
-          <option value="2">Últimas 2 semanas</option>
-          <option value="4">Últimas 4 semanas</option>
-          <option value="999">Toda la campaña</option>
-        </select>
+        <span class="semsel-wrap"><button type="button" class="semsel-btn" id="fpend-btn" onclick="toggleSemPick('fpend')">Toda semana ▾</button><div class="semsel-menu" id="fpend-menu" style="display:none"></div></span>
         <button class="tbtn" onclick="exportPendientesFT()">⬇ Exportar CSV</button>
       </div>
     </div>
@@ -560,7 +562,7 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
     <div class="ch">
       <h3>Eficiencia ER (equipos de riego)</h3>
       <div>
-        <select id="frefersem" onchange="renderEficienciaER()"><option value="">Toda semana (acumulado)</option></select>
+        <span class="semsel-wrap"><button type="button" class="semsel-btn" id="frefersem-btn" onclick="toggleSemPick('frefersem')">Toda semana ▾</button><div class="semsel-menu" id="frefersem-menu" style="display:none"></div></span>
         <select id="freferequipo" onchange="renderEficienciaER()"><option value="">Todo equipo</option></select>
         <select id="frefercultivo" onchange="renderEficienciaER()"><option value="">Todo cultivo</option></select>
         <select id="freferlote" onchange="renderEficienciaER()"><option value="">Todo lote</option></select>
@@ -2831,11 +2833,7 @@ function renderHorasTotalesFT(){
 
 // ── EFICIENCIA ER (ocupación de capacidad conjunta + ranking de equipos) ────
 function pobFilEficienciaER(){
-  const sel=document.getElementById("frefersem");
-  const val=sel.value;
-  const wks=[...new Set(riegoFTData.map(r=>r.wk).filter(v=>v!==undefined&&v!==null))].sort((a,b)=>b-a);
-  sel.innerHTML="<option value=''>Toda semana (acumulado)</option>"+wks.map(s=>`<option value="${s}">S${s+1} · ${fechaSemanaFT(s)}</option>`).join("");
-  if(wks.map(String).includes(val))sel.value=val;
+  poblarSemPick("frefersem");
 
   const selEq=document.getElementById("freferequipo");
   const valEq=selEq.value;
@@ -2925,9 +2923,8 @@ function renderParetoEficiencia(){
 }
 
 function renderEficienciaER(){
-  const sel=document.getElementById("frefersem");
-  if(!sel)return; // todavía no se cargó el HTML de la tarjeta
-  const wkSel=sel.value;
+  if(!document.getElementById("frefersem-btn"))return; // todavía no se cargó el HTML de la tarjeta
+  const wkSel=SEM_PICK.frefersem; // semanas tildadas; vacío = todas (acumulado)
   const eqSel=document.getElementById("freferequipo").value;
   const cultSel=document.getElementById("frefercultivo").value;
   const loteSel=document.getElementById("freferlote").value;
@@ -2952,12 +2949,12 @@ function renderEficienciaER(){
 
   // Set totalmente filtrado (+ semana/equipo) para el cálculo de mm/ha ponderado
   let datosParaMmHa=datosBase;
-  if(wkSel!=="")datosParaMmHa=datosParaMmHa.filter(r=>(r.wk??0)===Number(wkSel));
+  if(wkSel.length)datosParaMmHa=datosParaMmHa.filter(r=>wkSel.includes(r.wk??0));
   if(eqSel)datosParaMmHa=datosParaMmHa.filter(r=>r.equipo===eqSel);
   const {mmPorHaProg,mmPorHaReal,haSum}=calcularMmPorHaFT(datosParaMmHa);
 
   const porSemana=calcularHorasPorSemanaFT(datosBase);
-  const semanasAConsiderar=wkSel===""?Object.keys(porSemana).map(Number):[Number(wkSel)];
+  const semanasAConsiderar=wkSel.length?wkSel.slice():Object.keys(porSemana).map(Number);
 
   let totalProg=0, totalReal=0, cap24=0, cap17=0, totalMmProg=0, totalMmReal=0;
   const porEquipoGlobal={};
@@ -3114,7 +3111,7 @@ function renderHorasSemanaEquipoEficiencia(wkSel,eqSel){
   if(!tbody)return;
   const porSemana=calcularHorasPorSemanaFT(riegoFTData);
   const semanas=Object.keys(porSemana).map(Number)
-    .filter(wk=>wkSel===""||String(wk)===wkSel)
+    .filter(wk=>!wkSel.length||wkSel.includes(Number(wk)))
     .sort((a,b)=>b-a);
   const filas=[];
   semanas.forEach(wk=>{
@@ -3193,19 +3190,59 @@ function deduplicarRiegoFT(registros){
   return Object.values(porClave);
 }
 
+// ── SELECTOR MÚLTIPLE DE SEMANAS (Programas pendientes y Eficiencia) ──────
+const SEM_PICK={fpend:null,frefersem:[]}; // null = todavía no inicializado
+const SEM_PICK_CB={fpend:()=>renderPendientesFT(),frefersem:()=>renderEficienciaER()};
+function semanasDisponiblesFT(){
+  return [...new Set((riegoFTData||[]).map(r=>r.wk).filter(v=>v!==undefined&&v!==null))].sort((a,b)=>b-a);
+}
+function poblarSemPick(id){
+  const menu=document.getElementById(id+"-menu");if(!menu)return;
+  const sems=semanasDisponiblesFT();
+  if(SEM_PICK[id]===null)SEM_PICK[id]=id==="fpend"?sems.slice(0,2):[]; // pendientes arranca con las últimas 2
+  SEM_PICK[id]=SEM_PICK[id].filter(w=>sems.includes(w));
+  if(menu.dataset.semanas!==sems.join(",")){
+    menu.dataset.semanas=sems.join(",");
+    menu.innerHTML=`<div class="semsel-quick"><a onclick="semPickSet('${id}',[])">Todas</a><a onclick="semPickUlt('${id}',2)">Últimas 2</a><a onclick="semPickUlt('${id}',4)">Últimas 4</a></div>`+
+      sems.map(w=>`<label><input type="checkbox" class="${id}-chk" value="${w}" onchange="aplicarSemPick('${id}')">S${w+1} · ${fechaSemanaFT(w)}</label>`).join("");
+  }
+  menu.querySelectorAll("."+id+"-chk").forEach(c=>c.checked=SEM_PICK[id].includes(Number(c.value)));
+  textoSemPick(id);
+}
+function textoSemPick(id){
+  const b=document.getElementById(id+"-btn");if(!b)return;const v=SEM_PICK[id]||[];
+  b.textContent=!v.length?"Toda semana ▾":v.length===1?`S${v[0]+1} · ${fechaSemanaFT(v[0])} ▾`:`${v.length} semanas ▾`;
+}
+function aplicarSemPick(id){
+  SEM_PICK[id]=[...document.querySelectorAll("."+id+"-chk:checked")].map(c=>Number(c.value));
+  textoSemPick(id);SEM_PICK_CB[id]();
+}
+function semPickSet(id,arr){SEM_PICK[id]=arr;poblarSemPick(id);SEM_PICK_CB[id]();}
+function semPickUlt(id,n){semPickSet(id,semanasDisponiblesFT().slice(0,n));}
+function toggleSemPick(id){
+  const m=document.getElementById(id+"-menu");if(!m)return;
+  poblarSemPick(id);
+  m.style.display=m.style.display==="none"?"flex":"none";
+}
+document.addEventListener("click",e=>{
+  document.querySelectorAll(".semsel-menu").forEach(m=>{
+    if(m.style.display==="flex"&&!e.target.closest(".semsel-wrap"))m.style.display="none";
+  });
+});
+
 // ── PROGRAMAS PENDIENTES por equipo ──────────────────────────────────────────
 let PEND_ABIERTOS={};
 function nombreEqFT(e){return e==="Q1norte"?"Q1 Norte":e==="Q1sur"?"Q1 Sur":e==="Nn"?"Ñ":e;}
 function calcPendientesFT(){
-  const sel=document.getElementById("fpend-sem");
-  const nSem=sel?parseInt(sel.value,10):2;
+  poblarSemPick("fpend");
+  const SEMS=SEM_PICK.fpend;
   const regs=deduplicarRiegoFT(riegoFTData||[]);
   if(!regs.length)return {eqs:[],wkMin:null,wkMax:null};
   const wkMax=Math.max(...regs.map(r=>r.wk||0));
-  const wkMin=nSem>=999?-1:wkMax-nSem+1;
   const porEq={};
   regs.forEach(r=>{
-    if(!r.equipo||(r.wk||0)<wkMin)return;
+    if(!r.equipo)return;
+    if(SEMS.length&&!SEMS.includes(r.wk||0))return;
     if(!r.mm||r.mm<=0)return; // pasadas en seco no cuentan
     const pct=Math.max(0,Math.min(100,Number(pctCompletadoFT(r))||0));
     if(pct>=100)return;
@@ -3218,7 +3255,7 @@ function calcPendientesFT(){
   });
   const eqs=Object.values(porEq).sort((a,b)=>b.horas-a.horas);
   eqs.forEach(e=>e.pasadas.sort((a,b)=>(a.wk-b.wk)||String(a.lote).localeCompare(String(b.lote))));
-  return {eqs,wkMin,wkMax};
+  return {eqs,wkMax};
 }
 function renderPendientesFT(){
   const tb=document.getElementById("pend-tbody");if(!tb)return;
