@@ -546,6 +546,7 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
         <div style="display:inline-block">
           <button type="button" onclick="toggleMenuSemanasRFT()" style="border:1px solid var(--br);background:var(--card);border-radius:5px;padding:5px 10px;cursor:pointer;font-size:.85rem" id="frftsem-btn">Toda semana ▾</button>
         </div>
+        <label style="font-size:.85rem;display:inline-flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="frftcanc" checked onchange="filRiegoFT()"> Mostrar canceladas</label>
       </div>
       <div id="frftsem-menu" style="display:none;background:#f7f7f2;border:1px solid var(--br);border-radius:6px;padding:8px;margin:-4px 0 11px;max-height:180px;overflow-y:auto;flex-wrap:wrap;gap:2px"></div>
       <div style="background:#fff8e1;border:1px solid #f0d675;border-radius:6px;padding:8px 12px;margin-bottom:10px;font-size:.82rem;color:#7a5c00">
@@ -558,6 +559,13 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
         </table>
       </div>
     </div>
+  </div>
+  <div class="card">
+    <div class="ch">
+      <h3>Comentarios del programa</h3>
+      <span style="font-size:.72rem;color:var(--tx2)">los carga Agronomía en el Balance Hídrico</span>
+    </div>
+    <div class="cb"><div id="rftcom-list" style="font-size:.88rem;color:var(--tx2)">Cargando...</div></div>
   </div>
 </div>
 
@@ -2745,7 +2753,7 @@ async function enviarAlertasStockBajo(){
   // TODO: configurar servicio de notificaciones
 }
 
-let riegoFTData=[], riegoFTFilt=[];
+let riegoFTData=[], riegoFTFilt=[], riegoFTCanc=[], riegoFTCancFilt=[];
 
 // Clave del Avance real: el id único de cada fila. Cada fila es independiente
 // entre sí (aunque compartan lote/equipo/semana), para que cargar el avance
@@ -3203,9 +3211,11 @@ async function fetchRiegoFT(){
       desde+=paso;
     }
     riegoFTData=todos.filter(x=>!x.cancelado); // las pasadas canceladas no son riego real
+    riegoFTCanc=todos.filter(x=>x.cancelado);  // se muestran tachadas en Programas, pero no suman
     document.getElementById("rftcnt").textContent="Actualizado en vivo (Supabase): "+new Date().toLocaleString("es-AR");
     pobFilRiegoFT();
     filRiegoFT();
+    cargarComentariosFT(); // comentarios del programa que deja Pepe
     const pp=document.getElementById("t-pendientes");
     if(pp&&pp.classList.contains("active"))renderPendientesFT();
   }catch(e){
@@ -3216,6 +3226,31 @@ async function fetchRiegoFT(){
     console.warn("No se pudo actualizar Riego FT, se mantienen los datos anteriores:",e);
     document.getElementById("rftcnt").textContent="⚠ No se pudo actualizar (se mantiene lo último cargado)";
   }
+}
+
+// ── Comentarios del programa: tabla riego_comentarios del Supabase de Pepe (solo lectura) ──
+let comentariosFT=[];
+async function cargarComentariosFT(){
+  try{
+    const r=await fetch(`${RIEGO_SUPA_URL}/rest/v1/riego_comentarios?select=*&order=created_at.desc&limit=50`,
+      {headers:{apikey:RIEGO_SUPA_KEY,Authorization:"Bearer "+RIEGO_SUPA_KEY},cache:"no-store"});
+    if(!r.ok)throw new Error("status "+r.status);
+    comentariosFT=await r.json();
+    renderComentariosFT();
+  }catch(e){
+    console.warn("No se pudieron cargar los comentarios:",e);
+    const el=document.getElementById("rftcom-list");
+    if(el&&!comentariosFT.length)el.textContent="No se pudieron cargar los comentarios.";
+  }
+}
+function renderComentariosFT(){
+  const el=document.getElementById("rftcom-list");
+  if(!el)return;
+  if(!comentariosFT.length){el.textContent="Todavía no hay comentarios.";return;}
+  el.innerHTML=comentariosFT.map(c=>{
+    const f=c.created_at?new Date(c.created_at).toLocaleString("es-AR",{timeZone:"America/Argentina/Buenos_Aires",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}):"";
+    return `<div style="padding:7px 0;border-top:1px solid var(--br)"><div style="white-space:pre-wrap;color:var(--tx)">${escFlota(c.texto)}</div><div style="font-size:.72rem;color:var(--tx2);margin-top:2px">${f}${c.autor?" · "+escFlota(c.autor):""}</div></div>`;
+  }).join("");
 }
 
 // Exporta a Excel lo que se ve en la tabla (respeta filtros). SheetJS se carga recién al exportar.
@@ -3232,7 +3267,9 @@ async function exportarRiegoFT(){
       "% Avance programado":r.pct??"",
       "mm":r.mm??"",
       "Horas":h!==null?Math.round(h*10)/10:"",
-      "% Cumplido":r.cumpl||0,
+      "% Cumplido":r.cancelado?"":(r.cumpl||0),
+      "Estado":r.cancelado?"Cancelada":"",
+      "Motivo":r.motivo||"",
       "Autor":r.autor||""
     };
   });
@@ -3451,6 +3488,14 @@ function filRiegoFT(){
     if(est==="tarde"&&!esTardioFT(r))return false;
     return true;
   });
+  // Canceladas por Pepe: mismos filtros de lote/equipo/semana (si está tildado "Mostrar canceladas")
+  const verCanc=document.getElementById("frftcanc");
+  riegoFTCancFilt=(verCanc&&!verCanc.checked)?[]:riegoFTCanc.filter(r=>{
+    if(lote&&r.lote!==lote)return false;
+    if(eq&&r.equipo!==eq)return false;
+    if(SEMANAS_ELEGIDAS_RFT.length>0&&!SEMANAS_ELEGIDAS_RFT.includes(r.wk??0))return false;
+    return true;
+  });
   renderRiegoFT();
 }
 
@@ -3502,7 +3547,7 @@ function calcularCadenaFechasFT(filas){
 }
 
 function renderRiegoFT(){
-  const ord=[...riegoFTFilt].sort((a,b)=>{
+  const ord=[...riegoFTFilt,...riegoFTCancFilt].sort((a,b)=>{
     if((b.wk||0)!==(a.wk||0))return (b.wk||0)-(a.wk||0); // semana más reciente primero
     if((a.equipo||"")!==(b.equipo||""))return (a.equipo||"").localeCompare(b.equipo||""); // agrupa por equipo (evita mezclar ej. Q1norte con Q1sur)
     // Más reciente primero, igual que Pepe: él ordena por "creado" (fecha de
@@ -3516,6 +3561,15 @@ function renderRiegoFT(){
     // El congelamiento (mostrar el % fijo en vez de un input) solo aplica a pasadas
     // anteriores a la semana del 13-jul (wk=9). De esa semana en adelante, el campo
     // queda siempre editable aunque Balance Hídrico actualice su % en el medio.
+    if(r.cancelado){
+      const tach="text-decoration:line-through";
+      return `
+    <tr style="background:#fce9e9;color:#a05252">
+    <td style="${bd};${tach}">${escFlota(r.lote)||"—"}</td><td style="${bd};${tach}">S${(r.wk??0)+1} · ${fechaSemanaFT(r.wk)}</td><td style="${bd};${tach}">${escFlota(r.equipo)||"—"}</td>
+    <td style="${bd};${tach}">${r.pct??"—"}%</td><td style="${bd};${tach}">${r.mm??"—"} mm</td><td style="${bd}">—</td>
+    <td style="${bd}"><b>🚫 Cancelada</b>${r.motivo?`<br><span style="font-size:.75rem">${escFlota(r.motivo)}</span>`:""}</td>
+    <td>${escFlota(r.autor)||"—"}</td></tr>`;
+    }
     const esHistorico=(r.wk??0)<9;
     const yaConfirmado=esHistorico&&(r.cumpl||0)>0;
     const tardio=esTardioFT(r);
@@ -3530,7 +3584,7 @@ function renderRiegoFT(){
     return `
     <tr>
     <td style="${bd}">${r.lote||"—"}</td><td style="${bd}">S${(r.wk??0)+1} · ${fechaSemanaFT(r.wk)}</td><td style="${bd}">${r.equipo||"—"}</td>
-    <td style="${bd}">${r.pct??"—"}%</td><td style="${bd}">${r.mm??"—"} mm</td><td style="${bd}">${horasReg!==null?horasReg.toFixed(1)+" h":"—"}</td>
+    <td style="${bd};font-weight:700">${r.pct??"—"}%</td><td style="${bd}">${r.mm??"—"} mm</td><td style="${bd}">${horasReg!==null?horasReg.toFixed(1)+" h":"—"}</td>
     ${celdaAvance}
     <td>${r.autor||"—"}</td></tr>`;
   }).join(""):`<tr><td colspan="8" style="text-align:center;padding:18px;color:#888">Sin programas de riego cargados todavía</td></tr>`;
@@ -3538,6 +3592,7 @@ function renderRiegoFT(){
   document.getElementById("ks-riegoft").innerHTML=`
     <div class="k we"><div class="val">${riegoFTFilt.length}</div><div class="lbl">Programas (filtrados)</div></div>
     <div class="k"><div class="val">${riegoFTData.length}</div><div class="lbl">Total registrados</div></div>
+    <div class="k" style="border-left-color:#a05252"><div class="val" style="color:#a05252">${riegoFTCancFilt.length}</div><div class="lbl">Canceladas</div></div>
     <div class="k" style="border-left-color:#d93025"><div class="val" style="color:#d93025">${tardios}</div><div class="lbl">Tardíos (+3 días sin avance)</div></div>`;
   renderHorasTotalesFT();
   if(mapaFT)renderMapaFT();
@@ -3859,7 +3914,7 @@ function renderPruebaER(){
     const horasTeoricas=horasDelRegistroFT(r);
     return `<tr>
       <td>${r.lote||"—"}</td><td>S${(r.wk??0)+1} · ${fechaSemanaFT(r.wk)}</td><td>${r.equipo||"—"}</td>
-      <td>${r.pct??"—"}%</td>
+      <td style="font-weight:700">${r.pct??"—"}%</td>
       <td>${horasTeoricas!==null?horasTeoricas.toFixed(1)+" h":"—"}</td>
       <td>${(avanceManual!==undefined&&avanceManual!==null&&avanceManual!=="")?avanceManual+"%":"—"}</td>
       <td>${avanceDet!==null&&avanceDet!==undefined?avanceDet.toFixed(0)+"%":"sin datos geo"}</td>
