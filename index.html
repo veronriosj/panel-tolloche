@@ -3160,7 +3160,7 @@ async function fetchRiegoFT(){
     // sola cada 60 segundos ante cualquier corte breve de conexión. Dejamos
     // los datos anteriores tal cual y solo avisamos del error.
     console.warn("No se pudo actualizar Riego FT, se mantienen los datos anteriores:",e);
-    document.getElementById("rftcnt").textContent="⚠ No se pudo actualizar (se mantiene lo último cargado)";
+    document.getElementById("rftcnt").textContent="⚠ No se pudo actualizar ("+(e&&e.message||e)+")";
     if(!riegoFTData.length){ // sin nada en pantalla: usar la foto que el servidor guarda cada rato
       try{
         const r2=await fetch("data/riego_ft.json?t="+Date.now(),{cache:"no-store"});
@@ -3168,7 +3168,7 @@ async function fetchRiegoFT(){
         const j=await r2.json(), todos=j.registros||[];
         riegoFTData=todos.filter(x=>!x.cancelado);
         riegoFTCanc=todos.filter(x=>x.cancelado);
-        document.getElementById("rftcnt").textContent="⚠ Sin conexión a Supabase — mostrando copia de "+(j.updated_at||"?");
+        document.getElementById("rftcnt").textContent="⚠ Sin conexión a Supabase ("+(e&&e.message||e)+") — mostrando copia de "+(j.updated_at||"?");
         pobFilRiegoFT();
         filRiegoFT();
       }catch(e2){console.warn("Tampoco se pudo leer la copia local:",e2);}
