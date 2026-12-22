@@ -586,10 +586,10 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
     </div>
     <div class="cb">
       <div id="eficiencia-er-resumen" style="margin-bottom:12px"></div>
-      <div style="font-size:.72rem;color:var(--tx2);font-weight:600;margin-bottom:4px">EFICIENCIA POR EQUIPO (según avance del dash de Pepe)</div>
+      <div style="font-size:.72rem;color:var(--tx2);font-weight:600;margin-bottom:4px">EFICIENCIA POR EQUIPO</div>
       <div style="max-height:300px;overflow-y:auto">
         <table class="mt" style="font-size:.85rem">
-          <thead><tr><th>Equipo</th><th>Programadas</th><th>Regadas (real)</th><th>% Eficiencia</th><th>mm objetivo</th><th>mm regados</th><th>Prom. hs/día real (clic ▼)</th><th>Termina según avance</th><th>Termina teórico (17hs/día)</th><th>Termina según ritmo real</th></tr></thead>
+          <thead><tr><th>Equipo</th><th>Programadas</th><th>Regadas</th><th>% Eficiencia</th><th>Hs/día real (clic ▼)</th><th>Termina según ritmo real</th></tr></thead>
           <tbody id="eficiencia-er-detalle"></tbody>
         </table>
       </div>
@@ -606,15 +606,8 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
       </select>
     </div>
     <div class="cb">
-      <div style="font-size:.75rem;color:var(--tx2);margin-bottom:8px">Usa las mismas semanas tildadas en el filtro de la pestaña Riego FT (si no tildaste ninguna ahí, toma todas).</div>
-      <div id="pareto-resumen" style="font-size:.8rem;color:var(--tx2);margin-bottom:8px"></div>
+      <div id="pareto-resumen" style="font-size:.85rem;font-weight:600;margin-bottom:8px"></div>
       <div class="cwt" style="height:320px"><canvas id="cj-pareto"></canvas></div>
-      <div style="max-height:250px;overflow-y:auto;margin-top:10px">
-        <table class="mt" style="font-size:.82rem">
-          <thead><tr><th>Equipo</th><th>Valor</th><th>% del total</th><th>% acumulado</th></tr></thead>
-          <tbody id="pareto-tabla"></tbody>
-        </table>
-      </div>
     </div>
   </div>
 
@@ -626,18 +619,6 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
         <table class="mt" style="font-size:.85rem">
           <thead><tr><th>Equipo</th><th>Lote actual</th><th>Inicio detectado</th><th>Tiempo en el lote</th><th>Horas restantes (est.)</th><th>Metros restantes (est.)</th></tr></thead>
           <tbody id="eficiencia-inicio-detalle"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  <div class="card" style="margin-top:12px">
-    <div class="ch"><h3>📆 Eficiencia por semana y equipo</h3></div>
-    <div class="cb">
-      <div style="max-height:340px;overflow-y:auto">
-        <table class="mt" style="font-size:.85rem">
-          <thead><tr><th>Semana</th><th>Equipo</th><th>Programadas</th><th>Regadas (real)</th><th>% Eficiencia</th></tr></thead>
-          <tbody id="eficiencia-semana-equipo-detalle"></tbody>
         </table>
       </div>
     </div>
@@ -2917,58 +2898,60 @@ function renderParetoEficiencia(){
   const canvas=document.getElementById("cj-pareto");
   if(!canvas||typeof Chart==="undefined")return;
   const metrica=document.getElementById("pareto-metrica").value;
-
-  // Mismas semanas tildadas en el filtro de Riego FT; si no hay ninguna tildada, toma todas
-  const datos=SEMANAS_ELEGIDAS_RFT.length>0
-    ? riegoFTData.filter(r=>SEMANAS_ELEGIDAS_RFT.includes(r.wk??0))
-    : riegoFTData;
+  // Mismos filtros que la tabla de Eficiencia (semana, equipo, cultivo, lote)
+  const wkSel=SEM_PICK.frefersem||[];
+  const eqSel=document.getElementById("freferequipo").value;
+  const cultSel=document.getElementById("frefercultivo").value;
+  const loteSel=document.getElementById("freferlote").value;
+  const datos=riegoFTData.filter(r=>
+    (!wkSel.length||wkSel.includes(r.wk??0))&&(!eqSel||r.equipo===eqSel)&&
+    (!loteSel||(r.lote||"")===loteSel)&&(loteSel||!cultSel||cultivoDeLoteFT(r.lote)===cultSel));
   const porEquipo={};
   datos.forEach(r=>{
     const h=horasDelRegistroFT(r);
     if(h===null)return;
     const pct=pctCompletadoEficienciaFT(r);
-    const hReal=h*(pct/100);
     const mm=(+r.mm)||0;
-    const mmReal=mm*(pct/100);
     let valor;
-    if(metrica==="horasPerdidas")valor=Math.max(0,h-hReal);
+    if(metrica==="horasPerdidas")valor=Math.max(0,h-h*(pct/100));
     else if(metrica==="horasProg")valor=h;
-    else valor=Math.max(0,mm-mmReal); // mmPerdidos
+    else valor=Math.max(0,mm-mm*(pct/100));
     porEquipo[r.equipo]=(porEquipo[r.equipo]||0)+valor;
   });
 
-  const filas=Object.entries(porEquipo).sort((a,b)=>b[1]-a[1]);
+  const filas=Object.entries(porEquipo).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
   const total=filas.reduce((a,[,v])=>a+v,0);
   let acumulado=0;
   const labels=filas.map(([eq])=>eq);
   const valores=filas.map(([,v])=>v);
   const pctAcumulado=filas.map(([,v])=>{ acumulado+=v; return total>0?(acumulado/total*100):0; });
-
+  // Pocos vitales: equipos hasta cruzar el 80% acumulado
+  let nVit=pctAcumulado.findIndex(p=>p>=80)+1; if(nVit<=0)nVit=filas.length;
   const nombreMetrica={horasPerdidas:"Horas perdidas",horasProg:"Horas programadas",mmPerdidos:"mm perdidos"}[metrica];
-  document.getElementById("pareto-resumen").textContent=
-    `${SEMANAS_ELEGIDAS_RFT.length>0?SEMANAS_ELEGIDAS_RFT.length+" semana(s) elegida(s)":"Todas las semanas"} · Total ${nombreMetrica.toLowerCase()}: ${total.toFixed(1)}`;
+  const unidad=metrica==="mmPerdidos"?"mm":"hs";
 
   dc("cj-pareto");
+  const res=document.getElementById("pareto-resumen");
+  if(!filas.length){res.textContent="Sin datos para este filtro";return;}
+  res.textContent=`${nVit} de ${filas.length} equipos explican el 80% de ${nombreMetrica.toLowerCase()} (${total.toFixed(1)} ${unidad} en total): ${labels.slice(0,nVit).join(", ")}`;
+
   CI["cj-pareto"]=new Chart(canvas,{
     data:{
       labels,
       datasets:[
-        {type:"bar",label:nombreMetrica,data:valores,backgroundColor:"#e8931acc",borderRadius:4,order:2,yAxisID:"y"},
-        {type:"line",label:"% acumulado",data:pctAcumulado,borderColor:"#2563eb",backgroundColor:"#2563eb",borderWidth:2,pointRadius:3,tension:.15,order:1,yAxisID:"y1"}
+        {type:"bar",label:nombreMetrica,data:valores,backgroundColor:valores.map((_,i)=>i<nVit?"#d93025cc":"#b8b8b8"),borderRadius:4,order:3,yAxisID:"y"},
+        {type:"line",label:"% acumulado",data:pctAcumulado,borderColor:"#2563eb",backgroundColor:"#2563eb",borderWidth:2,pointRadius:3,tension:.15,order:2,yAxisID:"y1"},
+        {type:"line",label:"80%",data:labels.map(()=>80),borderColor:"#16a34a",borderDash:[6,4],borderWidth:1.5,pointRadius:0,order:1,yAxisID:"y1"}
       ]
     },
     options:{responsive:true,maintainAspectRatio:false,
       plugins:{legend:{position:"bottom"}},
       scales:{
-        y:{beginAtZero:true,title:{display:true,text:nombreMetrica}},
-        y1:{beginAtZero:true,max:100,position:"right",grid:{drawOnChartArea:false},title:{display:true,text:"% acumulado"},ticks:{callback:v=>v+"%"}}
+        y:{beginAtZero:true,title:{display:true,text:nombreMetrica+" ("+unidad+")"}},
+        y1:{beginAtZero:true,max:100,position:"right",grid:{drawOnChartArea:false},ticks:{callback:v=>v+"%"}}
       }
     }
   });
-
-  document.getElementById("pareto-tabla").innerHTML=filas.map(([eq,v],i)=>`
-    <tr><td>${eq}</td><td>${v.toFixed(1)}</td><td>${total>0?(v/total*100).toFixed(1):0}%</td><td>${pctAcumulado[i].toFixed(1)}%</td></tr>
-  `).join("")||`<tr><td colspan="4" style="text-align:center;color:#888">Sin datos para estas semanas</td></tr>`;
 }
 
 function renderEficienciaER(){
@@ -3063,16 +3046,11 @@ function renderEficienciaER(){
   document.getElementById("eficiencia-er-resumen").innerHTML=`
     ${filtroTxt?`<div style="font-size:.78rem;color:#7c3aed;font-weight:600;margin-bottom:8px">Filtro activo: ${filtroTxt}</div>`:""}
     <div style="display:flex;gap:28px;flex-wrap:wrap">
-      <div><div style="font-size:1.4rem;font-weight:700;color:var(--v)">${totalProg.toFixed(1)} hs</div><div style="font-size:.75rem;color:var(--tx2)">Programadas (equipos con programa)</div></div>
-      <div><div style="font-size:1.4rem;font-weight:700;color:#16a34a">${totalReal.toFixed(1)} hs (${pctAvanceTotal.toFixed(0)}%)</div><div style="font-size:.75rem;color:var(--tx2)">Regadas según avance del dash de Pepe (% ponderado)</div></div>
-      <div><div style="font-size:1.4rem;font-weight:700;color:#0369a1">${totalMmProg.toFixed(1)} mm</div><div style="font-size:.75rem;color:var(--tx2)">mm objetivo (programados)</div></div>
-      <div><div style="font-size:1.4rem;font-weight:700;color:#0891b2">${totalMmReal.toFixed(1)} mm (${pctMmTotal.toFixed(0)}%)</div><div style="font-size:.75rem;color:var(--tx2)">mm regados (según avance del dash de Pepe)</div></div>
-      <div><div style="font-size:1.4rem;font-weight:700;color:#7c2d92">${mmPorHaProg!==null?mmPorHaProg.toFixed(1)+" mm/ha":"—"}</div><div style="font-size:.75rem;color:var(--tx2)">mm/ha objetivo (ponderado por superficie, ${haSum.toFixed(0)} ha)</div></div>
-      <div><div style="font-size:1.4rem;font-weight:700;color:#a21caf">${mmPorHaReal!==null?mmPorHaReal.toFixed(1)+" mm/ha":"—"}</div><div style="font-size:.75rem;color:var(--tx2)">mm/ha regados (ponderado por superficie)</div></div>
-      <div><div style="font-size:1.4rem;font-weight:700;color:#0d9488">${horasPromedioPorEquipo!==null?horasPromedioPorEquipo.toFixed(1)+" hs":"—"}</div><div style="font-size:.75rem;color:var(--tx2)">Horas de programa promedio por equipo (${cantEquiposConPrograma} equipos)</div></div>
-      <div><div style="font-size:1.4rem;font-weight:700;color:#2563eb">${ocup24.toFixed(1)}%</div><div style="font-size:.75rem;color:var(--tx2)">Ocupación conjunta sobre 24hs/día</div></div>
-      <div><div style="font-size:1.4rem;font-weight:700;color:#e8931a">${ocup17.toFixed(1)}%</div><div style="font-size:.75rem;color:var(--tx2)">Ocupación conjunta sobre 17hs/día (jornal)</div></div>
-      <div><div style="font-size:1.4rem;font-weight:700;color:#7c3aed">${promedioGeneral!==null?promedioGeneral.toFixed(1)+" hs/día":"—"}</div><div style="font-size:.75rem;color:var(--tx2)">Promedio real de actividad (GeoAgris, equipos en programa)</div></div>
+      <div><div style="font-size:1.4rem;font-weight:700;color:var(--v)">${totalProg.toFixed(1)} hs</div><div style="font-size:.75rem;color:var(--tx2)">Programadas</div></div>
+      <div><div style="font-size:1.4rem;font-weight:700;color:#16a34a">${totalReal.toFixed(1)} hs (${pctAvanceTotal.toFixed(0)}%)</div><div style="font-size:.75rem;color:var(--tx2)">Regadas (según avance de Pepe)</div></div>
+      <div><div style="font-size:1.4rem;font-weight:700;color:#0891b2">${totalMmReal.toFixed(1)} mm (${pctMmTotal.toFixed(0)}%)</div><div style="font-size:.75rem;color:var(--tx2)">mm regados de ${totalMmProg.toFixed(1)} mm objetivo</div></div>
+      <div><div style="font-size:1.4rem;font-weight:700;color:#a21caf">${mmPorHaReal!==null?mmPorHaReal.toFixed(1)+" mm/ha":"—"}</div><div style="font-size:.75rem;color:var(--tx2)">mm/ha regados (${haSum.toFixed(0)} ha)</div></div>
+      <div><div style="font-size:1.4rem;font-weight:700;color:#e8931a">${ocup17.toFixed(1)}%</div><div style="font-size:.75rem;color:var(--tx2)">Ocupación sobre 17 hs/día</div></div>
     </div>`;
 
   const filas=Object.entries(porEquipoGlobal).sort((a,b)=>b[1].prog-a[1].prog)
@@ -3083,24 +3061,6 @@ function renderEficienciaER(){
       const promTxt=prom&&prom.promedio!==null?`${prom.promedio.toFixed(1)} hs/día`:"—";
       const horasRestantesProg=Math.max(0,v.prog-v.real);
 
-      // 1) Proyección según el ritmo de avance del programa: % completado vs.
-      // días transcurridos desde el INICIO DE LA SEMANA del programa (no desde
-      // la última transición de lote detectada por Geo, que puede ser muy
-      // reciente y no refleja cuánto tiempo real llevó acumular ese % avance).
-      let estAvance="—";
-      const semanaBase=semanaMinPorEquipo[eq];
-      if(semanaBase!==undefined&&pct>0){
-        const fechaInicioSemana=fechaObjSemanaFT(semanaBase);
-        const diasTranscurridos=(Date.now()-fechaInicioSemana.getTime())/86400000;
-        if(diasTranscurridos>0){
-          const diasTotalesNecesarios=diasTranscurridos/(pct/100);
-          const diasRestantes=Math.max(0,diasTotalesNecesarios-diasTranscurridos);
-          estAvance=diasRestantes<1?Math.round(diasRestantes*24)+" hs":diasRestantes.toFixed(1)+" días";
-        }
-      }
-      // 2) Teórico a 17hs/día
-      const diasTeorico17=horasRestantesProg/HORAS_JORNAL_FT;
-      const estTeorico17=horasRestantesProg<=0?"Completo":(diasTeorico17<1?Math.round(diasTeorico17*24)+" hs":diasTeorico17.toFixed(1)+" días");
       // 3) Según el ritmo real de hs/día (GeoAgris)
       let estRitmoReal="—";
       if(prom&&prom.promedio&&prom.promedio>0){
@@ -3110,20 +3070,16 @@ function renderEficienciaER(){
 
       return `<tr style="cursor:pointer" onclick="toggleDesgloseActividadFT('${idFila}')">
           <td>${eq}</td><td>${v.prog.toFixed(1)} hs</td><td>${v.real.toFixed(1)} hs</td><td>${pct.toFixed(0)}%</td>
-          <td>${v.mmProg.toFixed(1)} mm</td><td>${v.mmReal.toFixed(1)} mm</td>
           <td>${promTxt} 🔽</td>
-          <td style="font-size:.78rem">${estAvance}</td>
-          <td style="font-size:.78rem">${estTeorico17}</td>
           <td style="font-size:.78rem">${estRitmoReal}</td>
         </tr>
         <tr id="${idFila}" style="display:none;background:#f7f7f2">
-          <td colspan="10">${renderDesgloseActividadFT(prom)}</td>
+          <td colspan="6">${renderDesgloseActividadFT(prom)}</td>
         </tr>`;
     }).join("");
-  document.getElementById("eficiencia-er-detalle").innerHTML=filas||`<tr><td colspan="10" style="text-align:center;color:#888">Sin datos</td></tr>`;
+  document.getElementById("eficiencia-er-detalle").innerHTML=filas||`<tr><td colspan="6" style="text-align:center;color:#888">Sin datos</td></tr>`;
 
   renderInicioDetectadoEficiencia(eqSel);
-  renderHorasSemanaEquipoEficiencia(wkSel,eqSel);
   renderParetoEficiencia();
 }
 
@@ -3155,28 +3111,6 @@ function renderInicioDetectadoEficiencia(eqSel){
   tbody.innerHTML=filas.length?filas.join(""):`<tr><td colspan="6" style="text-align:center;color:#888">Sin datos detectados todavía (esperando que se acumule el historial)</td></tr>`;
 }
 
-function renderHorasSemanaEquipoEficiencia(wkSel,eqSel){
-  const tbody=document.getElementById("eficiencia-semana-equipo-detalle");
-  if(!tbody)return;
-  const porSemana=calcularHorasPorSemanaFT(riegoFTData);
-  const semanas=Object.keys(porSemana).map(Number)
-    .filter(wk=>!wkSel.length||wkSel.includes(Number(wk)))
-    .sort((a,b)=>b-a);
-  const filas=[];
-  semanas.forEach(wk=>{
-    const s=porSemana[wk];
-    Object.entries(s.porEquipo)
-      .filter(([eq])=>!eqSel||eq===eqSel)
-      .sort((a,b)=>b[1].prog-a[1].prog)
-      .forEach(([eq,v])=>{
-        const pct=v.prog>0?(v.real/v.prog*100):0;
-        filas.push(`<tr><td>S${wk+1} · ${fechaSemanaFT(wk)}</td><td>${eq}</td><td>${v.prog.toFixed(1)} hs</td><td>${v.real.toFixed(1)} hs</td><td>${pct.toFixed(0)}%</td></tr>`);
-      });
-  });
-  tbody.innerHTML=filas.length?filas.join(""):`<tr><td colspan="5" style="text-align:center;color:#888">Sin datos</td></tr>`;
-}
-
-const MESES_ES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 function fechaObjSemanaFT(wk){
   // Semana 1 (wk=0) empieza el 11-may-2026, +7 días por semana (ajustado para coincidir con Balance Hídrico FT)
   const base=new Date(2026,4,11);
