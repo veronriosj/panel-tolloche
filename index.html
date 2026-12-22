@@ -402,6 +402,8 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
     <div class="ch">
       <h3>Equipos con programas pendientes</h3>
       <div>
+        <select id="fpend-sec" onchange="renderPendientesFT()" style="padding:4px 6px;border:1px solid var(--br);border-radius:5px;font-size:.8rem"><option value="">Toda sección</option></select>
+        <select id="fpend-eq" onchange="renderPendientesFT()" style="padding:4px 6px;border:1px solid var(--br);border-radius:5px;font-size:.8rem"><option value="">Todo equipo</option></select>
         <span class="semsel-wrap"><button type="button" class="semsel-btn" id="fpend-btn" onclick="toggleSemPick('fpend')">Toda semana ▾</button><div class="semsel-menu" id="fpend-menu" style="display:none"></div></span>
         <button class="tbtn" onclick="exportPendientesFT()">⬇ Exportar CSV</button>
       </div>
@@ -3383,13 +3385,35 @@ function calcPendientesFT(){
   eqs.forEach(e=>e.pasadas.sort((a,b)=>(a.wk-b.wk)||String(a.lote).localeCompare(String(b.lote))));
   return {eqs,wkMax};
 }
+// Filtros de Programas pendientes: sección (letra del equipo: Q, J, O...) y equipo
+function pobFilPendFT(equiposConPrograma){
+  const sSec=document.getElementById("fpend-sec"),sEq=document.getElementById("fpend-eq");
+  if(!sSec||!sEq)return;
+  const vSec=sSec.value,vEq=sEq.value;
+  const todos=[...new Set([...EQUIPOS_RIEGO_FT,...equiposConPrograma])].filter(Boolean).sort();
+  const secs=[...new Set(todos.map(seccionDeEquipoFT))].sort();
+  sSec.innerHTML="<option value=''>Toda sección</option>"+secs.map(x=>`<option value="${x}">${x}</option>`).join("");
+  if(secs.includes(vSec))sSec.value=vSec;
+  const delaSec=sSec.value?todos.filter(e=>seccionDeEquipoFT(e)===sSec.value):todos;
+  sEq.innerHTML="<option value=''>Todo equipo</option>"+delaSec.map(e=>`<option value="${e}">${nombreEqFT(e)}</option>`).join("");
+  if(delaSec.includes(vEq))sEq.value=vEq;
+}
+function pendFiltradosFT(calc){
+  const sSec=document.getElementById("fpend-sec"),sEq=document.getElementById("fpend-eq");
+  const fSec=sSec?sSec.value:"",fEq=sEq?sEq.value:"";
+  const ok=x=>(!fSec||seccionDeEquipoFT(x)===fSec)&&(!fEq||x===fEq);
+  return {eqs:calc.eqs.filter(e=>ok(e.equipo)),wkMax:calc.wkMax,ok};
+}
+
 function renderPendientesFT(){
   const tb=document.getElementById("pend-tbody");if(!tb)return;
-  const {eqs,wkMax}=calcPendientesFT();
+  const calc=calcPendientesFT();
+  pobFilPendFT(calc.eqs.map(e=>e.equipo));
+  const {eqs,wkMax,ok}=pendFiltradosFT(calc);
   const f1=v=>v.toLocaleString("es-AR",{minimumFractionDigits:1,maximumFractionDigits:1});
   const totH=eqs.reduce((s,e)=>s+e.horas,0),totP=eqs.reduce((s,e)=>s+e.pasadas.length,0);
   const conProg=new Set(eqs.map(e=>e.equipo)).size;
-  const libres=EQUIPOS_RIEGO_FT.filter(x=>!eqs.some(e=>e.equipo===x));
+  const libres=EQUIPOS_RIEGO_FT.filter(x=>ok(x)&&!eqs.some(e=>e.equipo===x));
   document.getElementById("ks-pend").innerHTML=`
     <div class="k"><div class="val">${conProg}</div><div class="lbl">Equipos con programa pendiente</div></div>
     <div class="k"><div class="val">${totP}</div><div class="lbl">Pasadas pendientes</div></div>
@@ -3413,7 +3437,7 @@ function renderPendientesFT(){
   }).join("");
 }
 function exportPendientesFT(){
-  const {eqs}=calcPendientesFT();
+  const {eqs}=pendFiltradosFT(calcPendientesFT());
   const filas=[["Equipo","Semana","Fecha semana","Lote","% avance","mm","% completado","Horas pasada","Horas restantes"]];
   eqs.forEach(e=>e.pasadas.forEach(p=>filas.push([nombreEqFT(e.equipo),"S"+(p.wk+1),fechaSemanaFT(p.wk),p.lote,p.avance,p.mm,p.pct,
     p.horas===null?"":p.horas.toFixed(1).replace(".",","),p.rest===null?"":p.rest.toFixed(1).replace(".",",")])));
