@@ -441,6 +441,23 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
       <p style="font-size:.72rem;color:var(--tx2);margin-top:8px">La telemetría reporta aproximadamente una vez por hora. Si un camión no reporta hace más de 24 h aparece en naranja, y en rojo pasadas las 72 h.</p>
     </div>
   </div>
+
+  <div class="card" style="margin-top:12px">
+    <div class="ch">
+      <h3>Horas de funcionamiento por día (motor encendido)</h3>
+      <div>
+        <select id="fdias-n" onchange="renderFlotaDias()" style="padding:4px 6px;border:1px solid var(--br);border-radius:5px;font-size:.8rem">
+          <option value="7">Últimos 7 días</option><option value="14">Últimos 14 días</option><option value="30">Últimos 30 días</option><option value="60">Últimos 60 días</option>
+        </select>
+        <button class="tbtn" onclick="exportarFlotaDias()">⬇ Exportar CSV</button>
+      </div>
+    </div>
+    <div class="cb">
+      <div id="fdias-info" style="font-size:.75rem;color:var(--tx2);margin-bottom:8px"></div>
+      <div style="overflow-x:auto"><table class="mt" style="font-size:.8rem"><thead id="fdias-thead"></thead><tbody id="fdias-tbody"><tr><td style="text-align:center;color:var(--tx2)">Cargando...</td></tr></tbody></table></div>
+      <p style="font-size:.72rem;color:var(--tx2);margin-top:8px">Ordenado de menos a más horas. Parada = interrupción de 15 min o más entre dos tramos con motor encendido el mismo día. Celdas: rojo menos de 12 h, naranja menos de 17 h. Día calendario de Argentina.</p>
+    </div>
+  </div>
 </div>
 
 <div id="t-stk" class="panel">
@@ -1026,7 +1043,55 @@ async function fetchFlota(){
     if(!r.ok)throw new Error("No se encontró data/jdlink.json");
     flotaData=await r.json();
   }catch(e){console.warn("Flota:",e);flotaData=null;}
+  try{
+    const r2=await fetch("data/jdlink_dias.json?t="+Date.now(),{cache:"no-store"});
+    flotaDias=r2.ok?await r2.json():null;
+  }catch(e){flotaDias=null;}
   renderFlota();
+  renderFlotaDias();
+}
+let flotaDias=null;
+function diasFlotaLista(n){
+  const hoy=new Date(Date.now()-3*3600000); // día calendario Argentina
+  const out=[];
+  for(let i=n-1;i>=0;i--){const d=new Date(hoy.getTime()-i*86400000);out.push(d.toISOString().slice(0,10));}
+  return out;
+}
+function renderFlotaDias(){
+  const tb=document.getElementById("fdias-tbody");if(!tb)return;
+  const th=document.getElementById("fdias-thead"),info=document.getElementById("fdias-info");
+  if(!flotaDias||!(flotaDias.equipos||[]).length){
+    th.innerHTML="";tb.innerHTML='<tr><td style="text-align:center;color:var(--tx2)">Todavía no hay datos de horas por día (se generan una vez por día).</td></tr>';info.textContent="";return;
+  }
+  const n=+document.getElementById("fdias-n").value;
+  const dias=diasFlotaLista(n);
+  info.textContent=`${flotaDias.equipos.length} equipos con telemetría John Deere · actualizado ${flotaDias.updated_at}`;
+  const f1=v=>v.toLocaleString("es-AR",{minimumFractionDigits:1,maximumFractionDigits:1});
+  const filas=flotaDias.equipos.map(e=>{
+    let tot=0,par=0,maxp=0,cont=0;
+    dias.forEach(d=>{const x=(e.dias||{})[d];if(x){tot+=x.on;par+=x.paradas;maxp=Math.max(maxp,x.max_parada);cont++;}});
+    return {e,tot,par,maxp,cont,prom:cont?tot/cont:null};
+  }).sort((a,b)=>(a.prom??-1)-(b.prom??-1));
+  th.innerHTML="<tr><th>Equipo</th><th>Prom. hs/día</th><th>% del día</th><th>Paradas</th><th>Mayor parada</th>"+dias.map(d=>`<th>${d.slice(8)}/${d.slice(5,7)}</th>`).join("")+"</tr>";
+  tb.innerHTML=filas.map(({e,par,maxp,prom})=>{
+    const celdas=dias.map(d=>{
+      const x=(e.dias||{})[d];
+      if(!x)return '<td style="color:#aaa">—</td>';
+      const col=x.on<12?"#fde2e0":x.on<17?"#fff0d6":"";
+      return `<td style="${col?"background:"+col:""}">${f1(x.on)}</td>`;
+    }).join("");
+    return `<tr><td><b>${escFlota(e.codigo)}</b></td><td><b>${prom===null?"—":f1(prom)}</b></td><td>${prom===null?"—":Math.round(prom/24*100)+"%"}</td><td>${par}</td><td>${maxp?f1(maxp)+" h":"—"}</td>${celdas}</tr>`;
+  }).join("");
+}
+function exportarFlotaDias(){
+  if(!flotaDias){alert("Todavía no hay datos.");return;}
+  const filas=[["Equipo","Fecha","Horas encendido","Horas apagado","Paradas >=15 min","Mayor parada (h)"]];
+  flotaDias.equipos.forEach(e=>Object.entries(e.dias||{}).sort().forEach(([d,x])=>filas.push([e.codigo,d,String(x.on).replace(".",","),String(x.off).replace(".",","),x.paradas,String(x.max_parada).replace(".",",")])));
+  const csv="\ufeff"+filas.map(f=>f.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(";")).join("\r\n");
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+  a.download="horas_por_dia_johndeere_"+new Date().toISOString().slice(0,10)+".csv";
+  document.body.appendChild(a);a.click();a.remove();
 }
 function escFlota(t){return String(t==null?"":t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
 function fechaFlota(iso){
