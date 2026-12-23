@@ -1105,6 +1105,8 @@ function estadoFlota(e,ahora){
   // "on" = encendido, "off" = apagado, "nd" = sin datos de tramo
   if(!e.tramo)return {k:"nd"};
   const rep=e.ultimo_reporte?new Date(e.ultimo_reporte).getTime():null;
+  // Sin transmitir hace más de 3 h: no se puede afirmar que esté encendido
+  if(rep&&ahora-rep>3*3600000)return {k:"nd",sinSenal:true};
   const fin=e.tramo.fin?new Date(e.tramo.fin).getTime():null;
   const ref=rep||ahora;
   const vigente=fin!==null&&fin>=ref-90*60000;
@@ -1146,8 +1148,8 @@ function renderFlota(){
     if(e.tramo){
       // Encendido solo si el último tramo es de encendido y llega hasta el último reporte (90 min de margen)
       const est=estadoFlota(e,ahora),desde=est.desde,viejo=est.viejo;
-      const txt=est.k==="on"?"🟢 Encendido":"⚪ Apagado";
-      tramo=txt+'<br><span style="font-size:.72rem;color:var(--tx2)">'+(viejo?'sin tramos en los últimos 3 días':'desde '+fechaFlota(desde))+"</span>";
+      const txt=est.sinSenal?"⚠ Sin señal":est.k==="on"?"🟢 Encendido":"⚪ Apagado";
+      tramo=txt+'<br><span style="font-size:.72rem;color:var(--tx2)">'+(est.sinSenal?'sin reportar hace más de 3 h':viejo?'sin tramos en los últimos 3 días':'desde '+fechaFlota(desde))+"</span>";
     }
     const ub=(e.lat!=null&&e.lon!=null&&(e.lat!==0||e.lon!==0))
       ?'<a href="https://www.google.com/maps?q='+e.lat+","+e.lon+'" target="_blank" rel="noopener">Ver en mapa</a>':"—";
