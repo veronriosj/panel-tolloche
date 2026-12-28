@@ -465,15 +465,15 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
   <div class="ks" id="ks-frentes"></div>
   <div class="card">
     <div class="ch">
-      <h3>Frentes — operario por equipo y turno</h3>
+      <h3>Frentes — operario por sección y turno</h3>
       <div><span id="frentes-estado" style="font-size:.78rem;margin-right:8px"></span><span id="turnos-guardado-cnt" style="font-size:.75rem"></span></div>
     </div>
     <div class="cb">
       <div id="frentes-capataces" style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;background:var(--ci);border-radius:6px"></div>
-      <div style="font-size:.75rem;color:var(--tx2);margin-bottom:8px">Elegí el operario de cada equipo en cada turno (lista del personal de Rotación). A la derecha de cada nombre se ve qué le toca hoy según la rotación.</div>
+      <div style="font-size:.75rem;color:var(--tx2);margin-bottom:8px">Elegí el operario de cada sección en cada turno (lista del personal de Rotación). Vale para todos los equipos de la sección. A la derecha de cada nombre se ve qué le toca hoy según la rotación.</div>
       <div style="overflow-x:auto">
         <table class="mt">
-          <thead><tr><th>Equipo</th><th>Turno día</th><th>Turno noche</th></tr></thead>
+          <thead><tr><th>Sección</th><th>Turno día</th><th>Turno noche</th></tr></thead>
           <tbody id="frentes-tbody"><tr><td colspan="3" style="text-align:center;color:var(--tx2)">Cargando...</td></tr></tbody>
         </table>
       </div>
@@ -2582,9 +2582,10 @@ function turnosHoyFrentesFT(){
   }catch(e){console.warn("Frentes: no se pudo proyectar la rotación",e);}
   return out;
 }
-function asignarFrenteFT(equipo,turno,nombre){
-  if(!TURNOS_FT.porEquipo[equipo])TURNOS_FT.porEquipo[equipo]={diaNombre:"",diaWa:"",diaTg:"",nocheNombre:"",nocheWa:"",nocheTg:""};
-  TURNOS_FT.porEquipo[equipo][turno==="dia"?"diaNombre":"nocheNombre"]=nombre;
+function asignarSeccionFT(sec,turno,nombre){
+  if(!TURNOS_FT.porSeccion)TURNOS_FT.porSeccion={};
+  if(!TURNOS_FT.porSeccion[sec])TURNOS_FT.porSeccion[sec]={dia:"",noche:""};
+  TURNOS_FT.porSeccion[sec][turno]=nombre;
   guardarYAvisarTurnos();
   renderFrentesFT();
 }
@@ -2631,33 +2632,33 @@ function renderFrentesFT(){
     if(t==="franco")return '<span style="font-size:.72rem;color:#d93025;font-weight:600">franco hoy</span>';
     return '<span style="font-size:.72rem;color:#e8931a;font-weight:600">hoy está de '+(t==="noche"?"noche":"día")+'</span>';
   };
-  const celda=(eq,turno)=>{
-    const p=TURNOS_FT.porEquipo[eq]||{};
-    const val=(turno==="dia"?p.diaNombre:p.nocheNombre)||"";
+  const PS=TURNOS_FT.porSeccion||{};
+  const celda=(sec,turno)=>{
+    const val=(PS[sec]&&PS[sec][turno])||"";
     const ops=val&&!personal.includes(val)?[val,...personal]:personal;
-    return `<select onchange="asignarFrenteFT('${eq}','${turno}',this.value)" style="padding:4px 6px;border:1px solid var(--br);border-radius:5px;min-width:150px">`+
+    return `<select onchange="asignarSeccionFT('${sec}','${turno}',this.value)" style="padding:4px 6px;border:1px solid var(--br);border-radius:5px;min-width:160px">`+
       `<option value="">— sin asignar —</option>`+ops.map(o=>`<option value="${escFlota(o)}"${o===val?" selected":""}>${escFlota(o)}</option>`).join("")+
       `</select> ${etq(val,turno)}`;
   };
-  // Agrupar por sección
+  // Una fila por sección
   const secs={};
   EQUIPOS_RIEGO_FT.forEach(eq=>{(secs[seccionDeEquipoFT(eq)]=secs[seccionDeEquipoFT(eq)]||[]).push(eq);});
+  const nombresSec=Object.keys(secs).sort();
   let sinDia=0,sinNoche=0;const usados={};
-  EQUIPOS_RIEGO_FT.forEach(eq=>{
-    const p=TURNOS_FT.porEquipo[eq]||{};
-    if(!p.diaNombre)sinDia++; else (usados["d|"+p.diaNombre]=usados["d|"+p.diaNombre]||[]).push(eq);
-    if(!p.nocheNombre)sinNoche++; else (usados["n|"+p.nocheNombre]=usados["n|"+p.nocheNombre]||[]).push(eq);
+  nombresSec.forEach(sec=>{
+    const p=PS[sec]||{};
+    if(!p.dia)sinDia++; else (usados["d|"+p.dia]=usados["d|"+p.dia]||[]).push(sec);
+    if(!p.noche)sinNoche++; else (usados["n|"+p.noche]=usados["n|"+p.noche]||[]).push(sec);
   });
   const dobles=Object.entries(usados).filter(([,v])=>v.length>1);
   document.getElementById("ks-frentes").innerHTML=`
     <div class="k"><div class="val">${turnoAhora==="dia"?"Día":"Noche"}</div><div class="lbl">Turno en curso ahora</div></div>
-    <div class="k al"><div class="val">${sinDia}</div><div class="lbl">Equipos sin operario de día</div></div>
-    <div class="k al"><div class="val">${sinNoche}</div><div class="lbl">Equipos sin operario de noche</div></div>
-    <div class="k"><div class="val">${dobles.length}</div><div class="lbl">${dobles.length?"Operarios en 2 equipos: "+dobles.map(([k,v])=>k.slice(2)+" ("+v.map(nombreEqFT).join(" y ")+")").join("; "):"Operarios repetidos en varios equipos"}</div></div>`;
-  tb.innerHTML=Object.keys(secs).sort().map(sec=>{
+    <div class="k al"><div class="val">${sinDia}</div><div class="lbl">Secciones sin operario de día</div></div>
+    <div class="k al"><div class="val">${sinNoche}</div><div class="lbl">Secciones sin operario de noche</div></div>
+    <div class="k"><div class="val">${dobles.length}</div><div class="lbl">${dobles.length?"Operarios en 2 secciones: "+dobles.map(([k,v])=>k.slice(2)+" ("+v.join(" y ")+")").join("; "):"Operarios repetidos en varias secciones"}</div></div>`;
+  tb.innerHTML=nombresSec.map(sec=>{
     const eqs=secs[sec];
-    return `<tr style="background:var(--ci)"><td colspan="3"><b>Sección ${escFlota(sec)}</b> <span style="font-size:.72rem;color:var(--tx2)">· ${eqs.length} equipo${eqs.length>1?"s":""}</span></td></tr>`+
-      eqs.map(eq=>`<tr><td><b>${escFlota(nombreEqFT(eq))}</b></td><td>${celda(eq,"dia")}</td><td>${celda(eq,"noche")}</td></tr>`).join("");
+    return `<tr><td><b>Sección ${escFlota(sec)}</b><br><span style="font-size:.72rem;color:var(--tx2)">${eqs.length} equipo${eqs.length>1?"s":""}: ${eqs.map(e=>escFlota(nombreEqFT(e))).join(", ")}</span></td><td>${celda(sec,"dia")}</td><td>${celda(sec,"noche")}</td></tr>`;
   }).join("");
 }
 
