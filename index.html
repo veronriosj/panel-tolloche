@@ -240,6 +240,7 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
     <div class="navgroup-title">Equipos</div>
     <button class="tab" onclick="showTab('t-est',this)">Geo Agris</button>
     <button class="tab" onclick="showTab('t-flota',this)">John Deere</button>
+    <button class="tab" onclick="showTab('t-frentes',this)">Frentes</button>
   </div>
   <div class="navgroup">
     <div class="navgroup-title">Mantenimiento</div>
@@ -456,6 +457,25 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
       <div id="fdias-info" style="font-size:.75rem;color:var(--tx2);margin-bottom:8px"></div>
       <div style="overflow-x:auto"><table class="mt" style="font-size:.8rem"><thead id="fdias-thead"></thead><tbody id="fdias-tbody"><tr><td style="text-align:center;color:var(--tx2)">Cargando...</td></tr></tbody></table></div>
       <p style="font-size:.72rem;color:var(--tx2);margin-top:8px">Ordenado de menos a más horas. Parada = interrupción de 15 min o más entre dos tramos con motor encendido el mismo día. Celdas: rojo menos de 12 h, naranja menos de 17 h. Día calendario de Argentina.</p>
+    </div>
+  </div>
+</div>
+
+<div id="t-frentes" class="panel">
+  <div class="ks" id="ks-frentes"></div>
+  <div class="card">
+    <div class="ch">
+      <h3>Frentes — operario por equipo y turno</h3>
+      <div><span id="frentes-estado" style="font-size:.78rem;margin-right:8px"></span><span id="turnos-guardado-cnt" style="font-size:.75rem"></span></div>
+    </div>
+    <div class="cb">
+      <div style="font-size:.75rem;color:var(--tx2);margin-bottom:8px">Elegí el operario de cada equipo en cada turno (lista del personal de Rotación). A la derecha de cada nombre se ve qué le toca hoy según la rotación.</div>
+      <div style="overflow-x:auto">
+        <table class="mt">
+          <thead><tr><th>Equipo</th><th>🌞 Turno día</th><th>🌙 Turno noche</th></tr></thead>
+          <tbody id="frentes-tbody"><tr><td colspan="3" style="text-align:center;color:var(--tx2)">Cargando...</td></tr></tbody>
+        </table>
+      </div>
     </div>
   </div>
 </div>
@@ -1026,6 +1046,7 @@ function showTab(id,btn){
   if(id==="t-sta")loadChartJS(renderGraficoEficienciaFT);
   if(id==="t-rotacion")renderRotacionFT();
   if(id==="t-flota")renderFlota();
+  if(id==="t-frentes")renderFrentesFT();
   if(id==="t-pendientes")renderPendientesFT();
   if(id==="t-pedsta")loadChartJS(bPedStats);
   // En celular, cerrar el menú lateral al elegir una pestaña
@@ -2048,6 +2069,8 @@ async function cargarEstadosTarea(){
         ROTACION_FT=crearSeedRotacionFT();
       }
   }
+  const pf=document.getElementById("t-frentes");
+  if(pf&&pf.classList.contains("active"))renderFrentesFT();
 }
 
 // Cola de guardados: si se disparan varios guardados casi al mismo tiempo
@@ -2545,6 +2568,67 @@ async function guardarTurnoCampo(){
   TURNOS_FT.capatazNoche.whatsapp=document.getElementById("capataz-noche-wa").value.trim();
   TURNOS_FT.capatazNoche.telegram=document.getElementById("capataz-noche-tg").value.trim();
   await guardarYAvisarTurnos();
+}
+
+// ── FRENTES: operario por equipo y turno, agrupado por sección ─────────────
+function turnosHoyFrentesFT(){
+  // {nombre: "dia"|"noche"|"franco"} según la proyección de Rotación para hoy
+  const out={};
+  try{
+    const res=simularProyeccionRotacion(ROTACION_FT,1);
+    const iso=fechaLocalAISO(new Date());
+    ROTACION_FT.forEach((p,i)=>{const r=res[i]&&res[i][iso];if(r)out[p.nombre]=r.turno;});
+  }catch(e){console.warn("Frentes: no se pudo proyectar la rotación",e);}
+  return out;
+}
+function asignarFrenteFT(equipo,turno,nombre){
+  if(!TURNOS_FT.porEquipo[equipo])TURNOS_FT.porEquipo[equipo]={diaNombre:"",diaWa:"",diaTg:"",nocheNombre:"",nocheWa:"",nocheTg:""};
+  TURNOS_FT.porEquipo[equipo][turno==="dia"?"diaNombre":"nocheNombre"]=nombre;
+  guardarYAvisarTurnos();
+  renderFrentesFT();
+}
+function renderFrentesFT(){
+  const tb=document.getElementById("frentes-tbody");if(!tb)return;
+  const hoy=turnosHoyFrentesFT();
+  const personal=[...new Set(ROTACION_FT.map(p=>p.nombre).filter(Boolean))].sort();
+  const h=new Date().getHours();
+  const turnoAhora=(h>=19||h<5)?"noche":"dia";
+  const etq=(nom,turno)=>{
+    if(!nom)return "";
+    const t=hoy[nom];
+    if(!t)return '<span style="font-size:.72rem;color:var(--tx2)">fuera de rotación</span>';
+    if(t===turno)return '<span style="font-size:.72rem;color:#16a34a;font-weight:600">✓ le toca hoy</span>';
+    if(t==="franco")return '<span style="font-size:.72rem;color:#d93025;font-weight:600">✗ franco hoy</span>';
+    return '<span style="font-size:.72rem;color:#e8931a;font-weight:600">⚠ hoy está de '+(t==="noche"?"noche":"día")+'</span>';
+  };
+  const celda=(eq,turno)=>{
+    const p=TURNOS_FT.porEquipo[eq]||{};
+    const val=(turno==="dia"?p.diaNombre:p.nocheNombre)||"";
+    const ops=val&&!personal.includes(val)?[val,...personal]:personal;
+    return `<select onchange="asignarFrenteFT('${eq}','${turno}',this.value)" style="padding:4px 6px;border:1px solid var(--br);border-radius:5px;min-width:150px">`+
+      `<option value="">— sin asignar —</option>`+ops.map(o=>`<option value="${escFlota(o)}"${o===val?" selected":""}>${escFlota(o)}</option>`).join("")+
+      `</select> ${etq(val,turno)}`;
+  };
+  // Agrupar por sección
+  const secs={};
+  EQUIPOS_RIEGO_FT.forEach(eq=>{(secs[seccionDeEquipoFT(eq)]=secs[seccionDeEquipoFT(eq)]||[]).push(eq);});
+  let sinDia=0,sinNoche=0;const usados={};
+  EQUIPOS_RIEGO_FT.forEach(eq=>{
+    const p=TURNOS_FT.porEquipo[eq]||{};
+    if(!p.diaNombre)sinDia++; else (usados["d|"+p.diaNombre]=usados["d|"+p.diaNombre]||[]).push(eq);
+    if(!p.nocheNombre)sinNoche++; else (usados["n|"+p.nocheNombre]=usados["n|"+p.nocheNombre]||[]).push(eq);
+  });
+  const dobles=Object.entries(usados).filter(([,v])=>v.length>1);
+  document.getElementById("ks-frentes").innerHTML=`
+    <div class="k"><div class="val">${turnoAhora==="dia"?"🌞 Día":"🌙 Noche"}</div><div class="lbl">Turno en curso ahora</div></div>
+    <div class="k al"><div class="val">${sinDia}</div><div class="lbl">Equipos sin operario de día</div></div>
+    <div class="k al"><div class="val">${sinNoche}</div><div class="lbl">Equipos sin operario de noche</div></div>
+    <div class="k"><div class="val">${dobles.length}</div><div class="lbl">${dobles.length?"Operarios en 2 equipos: "+dobles.map(([k,v])=>k.slice(2)+" ("+v.map(nombreEqFT).join(" y ")+")").join("; "):"Operarios repetidos en varios equipos"}</div></div>`;
+  tb.innerHTML=Object.keys(secs).sort().map(sec=>{
+    const eqs=secs[sec];
+    return `<tr style="background:var(--ci)"><td colspan="3"><b>Sección ${escFlota(sec)}</b> <span style="font-size:.72rem;color:var(--tx2)">· ${eqs.length} equipo${eqs.length>1?"s":""}</span></td></tr>`+
+      eqs.map(eq=>`<tr><td><b>${escFlota(nombreEqFT(eq))}</b></td><td>${celda(eq,"dia")}</td><td>${celda(eq,"noche")}</td></tr>`).join("");
+  }).join("");
 }
 
 async function guardarTurnoEquipo(equipo){
