@@ -472,7 +472,7 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
       <div style="font-size:.75rem;color:var(--tx2);margin-bottom:8px">Elegí el operario de cada equipo en cada turno (lista del personal de Rotación). A la derecha de cada nombre se ve qué le toca hoy según la rotación.</div>
       <div style="overflow-x:auto">
         <table class="mt">
-          <thead><tr><th>Equipo</th><th>🌞 Turno día</th><th>🌙 Turno noche</th></tr></thead>
+          <thead><tr><th>Equipo</th><th>Turno día</th><th>Turno noche</th></tr></thead>
           <tbody id="frentes-tbody"><tr><td colspan="3" style="text-align:center;color:var(--tx2)">Cargando...</td></tr></tbody>
         </table>
       </div>
@@ -2597,9 +2597,9 @@ function renderFrentesFT(){
     if(!nom)return "";
     const t=hoy[nom];
     if(!t)return '<span style="font-size:.72rem;color:var(--tx2)">fuera de rotación</span>';
-    if(t===turno)return '<span style="font-size:.72rem;color:#16a34a;font-weight:600">✓ le toca hoy</span>';
-    if(t==="franco")return '<span style="font-size:.72rem;color:#d93025;font-weight:600">✗ franco hoy</span>';
-    return '<span style="font-size:.72rem;color:#e8931a;font-weight:600">⚠ hoy está de '+(t==="noche"?"noche":"día")+'</span>';
+    if(t===turno)return '<span style="font-size:.72rem;color:#16a34a;font-weight:600">le toca hoy</span>';
+    if(t==="franco")return '<span style="font-size:.72rem;color:#d93025;font-weight:600">franco hoy</span>';
+    return '<span style="font-size:.72rem;color:#e8931a;font-weight:600">hoy está de '+(t==="noche"?"noche":"día")+'</span>';
   };
   const celda=(eq,turno)=>{
     const p=TURNOS_FT.porEquipo[eq]||{};
@@ -2620,7 +2620,7 @@ function renderFrentesFT(){
   });
   const dobles=Object.entries(usados).filter(([,v])=>v.length>1);
   document.getElementById("ks-frentes").innerHTML=`
-    <div class="k"><div class="val">${turnoAhora==="dia"?"🌞 Día":"🌙 Noche"}</div><div class="lbl">Turno en curso ahora</div></div>
+    <div class="k"><div class="val">${turnoAhora==="dia"?"Día":"Noche"}</div><div class="lbl">Turno en curso ahora</div></div>
     <div class="k al"><div class="val">${sinDia}</div><div class="lbl">Equipos sin operario de día</div></div>
     <div class="k al"><div class="val">${sinNoche}</div><div class="lbl">Equipos sin operario de noche</div></div>
     <div class="k"><div class="val">${dobles.length}</div><div class="lbl">${dobles.length?"Operarios en 2 equipos: "+dobles.map(([k,v])=>k.slice(2)+" ("+v.map(nombreEqFT).join(" y ")+")").join("; "):"Operarios repetidos en varios equipos"}</div></div>`;
