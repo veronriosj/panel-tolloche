@@ -2641,9 +2641,13 @@ function renderFrentesFT(){
       `</select> ${etq(val,turno)}`;
   };
   // Una fila por sección
+  // N y Ñ (código "Nn") son secciones de un solo equipo; no están en la lista general
+  const secDe=eq=>eq==="Nn"?"Ñ":seccionDeEquipoFT(eq);
+  const equiposFrentes=[...EQUIPOS_RIEGO_FT];
+  ["N","Nn"].forEach(e=>{if(!equiposFrentes.includes(e))equiposFrentes.push(e);});
   const secs={};
-  EQUIPOS_RIEGO_FT.forEach(eq=>{(secs[seccionDeEquipoFT(eq)]=secs[seccionDeEquipoFT(eq)]||[]).push(eq);});
-  const nombresSec=Object.keys(secs).sort();
+  equiposFrentes.forEach(eq=>{(secs[secDe(eq)]=secs[secDe(eq)]||[]).push(eq);});
+  const nombresSec=Object.keys(secs).sort((a,b)=>a.localeCompare(b,"es"));
   let sinDia=0,sinNoche=0;const usados={};
   nombresSec.forEach(sec=>{
     const p=PS[sec]||{};
