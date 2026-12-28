@@ -469,6 +469,7 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
       <div><span id="frentes-estado" style="font-size:.78rem;margin-right:8px"></span><span id="turnos-guardado-cnt" style="font-size:.75rem"></span></div>
     </div>
     <div class="cb">
+      <div id="frentes-capataces" style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;background:var(--ci);border-radius:6px"></div>
       <div style="font-size:.75rem;color:var(--tx2);margin-bottom:8px">Elegí el operario de cada equipo en cada turno (lista del personal de Rotación). A la derecha de cada nombre se ve qué le toca hoy según la rotación.</div>
       <div style="overflow-x:auto">
         <table class="mt">
@@ -2587,9 +2588,38 @@ function asignarFrenteFT(equipo,turno,nombre){
   guardarYAvisarTurnos();
   renderFrentesFT();
 }
+function asignarCapatazFT(turno,nombre){
+  const c=turno==="dia"?TURNOS_FT.capatazDia:TURNOS_FT.capatazNoche;
+  c.nombre=nombre;
+  guardarYAvisarTurnos();
+  renderFrentesFT();
+}
 function renderFrentesFT(){
   const tb=document.getElementById("frentes-tbody");if(!tb)return;
   const hoy=turnosHoyFrentesFT();
+  // Capataz general de cada turno (misma carga que el resto de turnos)
+  const cap=document.getElementById("frentes-capataces");
+  if(cap){
+    const caps=ROTACION_FT.filter(p=>/capataz/i.test(p.puesto||"")).map(p=>p.nombre).sort();
+    const otros=ROTACION_FT.filter(p=>!/capataz/i.test(p.puesto||"")).map(p=>p.nombre).sort();
+    const opt=(val)=>{
+      const extra=val&&!caps.includes(val)&&!otros.includes(val)?[val]:[];
+      const o=n=>`<option value="${escFlota(n)}"${n===val?" selected":""}>${escFlota(n)}</option>`;
+      return '<option value="">— sin asignar —</option>'+
+        (caps.length||extra.length?'<optgroup label="Capataces">'+[...extra,...caps].map(o).join("")+'</optgroup>':"")+
+        (otros.length?'<optgroup label="Otro personal">'+otros.map(o).join("")+'</optgroup>':"");
+    };
+    const bloque=(turno,titulo,c)=>{
+      const nom=(c&&c.nombre)||"";const t=nom?hoy[nom]:null;
+      const e=!nom?"":!t?'<span style="font-size:.72rem;color:var(--tx2)">fuera de rotación</span>':
+        t===turno?'<span style="font-size:.72rem;color:#16a34a;font-weight:600">le toca hoy</span>':
+        t==="franco"?'<span style="font-size:.72rem;color:#d93025;font-weight:600">franco hoy</span>':
+        '<span style="font-size:.72rem;color:#e8931a;font-weight:600">hoy está de '+(t==="noche"?"noche":"día")+'</span>';
+      return `<div><div style="font-size:.72rem;color:var(--tx2);font-weight:600;margin-bottom:3px">${titulo}</div>`+
+        `<select onchange="asignarCapatazFT('${turno}',this.value)" style="padding:4px 6px;border:1px solid var(--br);border-radius:5px;min-width:170px">${opt(nom)}</select> ${e}</div>`;
+    };
+    cap.innerHTML=bloque("dia","CAPATAZ GENERAL — TURNO DÍA",TURNOS_FT.capatazDia)+bloque("noche","CAPATAZ GENERAL — TURNO NOCHE",TURNOS_FT.capatazNoche);
+  }
   const personal=[...new Set(ROTACION_FT.map(p=>p.nombre).filter(Boolean))].sort();
   const h=new Date().getHours();
   const turnoAhora=(h>=19||h<5)?"noche":"dia";
