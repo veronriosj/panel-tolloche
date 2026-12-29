@@ -1117,8 +1117,9 @@ const RUMBO_BASE_DEF=101; // medido sobre los lotes Q3, Q4 y Q5; se puede cambia
 const RUMBO_GRUPO_DEF={Q:101,J:91,L:11,M:11,N:11,"Ñ":11,R:11};
 function rumboBaseFlota(){return RUMBO_BASE_DEF;}
 function rumboAlasFlota(e){
+  try{const m=localStorage.getItem("flotaRumbo_"+e.principalId);if(m!==null&&m!=="")return {deg:+m,origen:"manual"};}catch(x){}
   const c=String(codigoFlota(e.nombre)||"").trim().charAt(0).toUpperCase();
-  if(RUMBO_GRUPO_DEF[c]!==undefined)return {deg:RUMBO_GRUPO_DEF[c],origen:"fijo grupo "+c};
+  if(RUMBO_GRUPO_DEF[c]!==undefined)return {deg:RUMBO_GRUPO_DEF[c],origen:"grupo "+c};
   return {deg:RUMBO_BASE_DEF,origen:"fijo"};
 }
 // Toma el giro actual del mapa como rumbo base (girás el mapa hasta que los lotes queden derechos y tocás el botón)
@@ -1262,8 +1263,10 @@ function renderFlotaMapaInt(ajustar){
     const pop=`<div style="min-width:200px"><b style="font-size:.95rem">${escFlota(e.nombre)}</b><br><span style="color:${COL[est.k]};font-weight:700">${txtEst}</span>`+
       `<table style="font-size:.8rem;margin-top:6px"><tr><td style="color:#666;padding-right:10px">Horas de motor</td><td><b>${hm}</b></td></tr>`+
       `<tr><td style="color:#666;padding-right:10px">Último reporte</td><td><b>${fechaFlota(e.ultimo_reporte)}</b></td></tr></table>`+
-      (g?`<div style="font-size:.78rem;margin-top:8px;border-top:1px solid #ddd;padding-top:6px">Ancho real: <b>${g.ancho.toLocaleString("es-AR")} m</b><br>Rumbo de las alas: <b>${rb.deg}°</b> <span style="color:#666">(${rb.origen})</span>`+
-        `</div>`:"")+
+      (g?`<div style="font-size:.78rem;margin-top:8px;border-top:1px solid #ddd;padding-top:6px">Ancho real: <b>${g.ancho.toLocaleString("es-AR")} m</b><br>Rumbo de las alas: <b>${rb.deg}°</b> <span style="color:#666">(${rb.origen})</span><br>`+
+        `<input type="number" min="0" max="179" value="${rb.deg}" id="rumbo-${e.principalId}" style="width:62px;padding:2px 4px"> `+
+        `<button type="button" onclick="setRumboFlota('${e.principalId}',document.getElementById('rumbo-${e.principalId}').value)" style="padding:2px 8px;cursor:pointer">Girar</button> `+
+        `<button type="button" onclick="setRumboFlota('${e.principalId}','')" style="padding:2px 8px;cursor:pointer">Auto</button></div>`:"")+
       `<button type="button" onclick="verRecorridoFlota('${e.principalId}')" style="margin-top:8px;padding:5px 10px;border:1px solid #16a34a;background:#fff;color:#16a34a;border-radius:6px;cursor:pointer;font-weight:600">Ver recorrido</button></div>`;
     const el=document.createElement("div");
     el.style.cssText="width:16px;height:16px;cursor:pointer";
@@ -1299,9 +1302,6 @@ function renderFlotaMapaInt(ajustar){
   }
   flotaMapa.getSource("rec").setData({type:"FeatureCollection",features:recL});
   flotaMapa.getSource("rec-pts").setData({type:"FeatureCollection",features:recP});
-  if(conEscala)txt+=` · rumbo base de las alas: ${rumboBaseFlota()}° (Q 101°, J 91°, L M N Ñ R 11°)`;
-  try{const sv=[];flotaData.equipos.forEach(e=>{const v=localStorage.getItem("flotaRumbo_"+e.principalId);if(v!==null&&v!=="")sv.push(codigoFlota(e.nombre)+" "+v+"°");});
-    if(sv.length)txt+=" · TUS GIROS GUARDADOS: "+sv.join(", ");}catch(x){}
   info.textContent=txt;
   if(ajustar&&bounds.length){
     const b=bounds.reduce((a,c)=>[[Math.min(a[0][0],c[0]),Math.min(a[0][1],c[1])],[Math.max(a[1][0],c[0]),Math.max(a[1][1],c[1])]],[[bounds[0][0],bounds[0][1]],[bounds[0][0],bounds[0][1]]]);
