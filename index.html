@@ -443,9 +443,12 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
           </select>
           <select id="fmap-eq" onchange="renderFlotaMapa(true)" style="padding:4px 6px;border:1px solid var(--br);border-radius:5px;font-size:.8rem"><option value="">Todos los equipos</option></select>
           <label style="font-size:.8rem;cursor:pointer"><input type="checkbox" id="fmap-esc" onchange="renderFlotaMapa(false)"> Ver equipos a escala</label>
+          <button type="button" class="jdf" onclick="inclinarFlota()">3D</button>
+          <button type="button" class="jdf" onclick="norteFlota()">Norte arriba</button>
           <span id="fmap-info" style="font-size:.75rem;color:var(--tx2)"></span>
         </div>
         <div id="flota-mapa" style="height:560px;border-radius:8px;border:1px solid var(--br)"></div>
+        <div style="font-size:.72rem;color:var(--tx2);margin-top:4px">Mover: arrastrar · Girar: dos dedos (o clic derecho y arrastrar) · Inclinar: dos dedos hacia arriba o abajo (o botón 3D) · Acercar: pellizcar o rueda.</div>
       </div>
       <div id="flota-vista-tabla" style="overflow-x:auto">
         <table class="mt">
@@ -1096,7 +1099,7 @@ async function fetchFlota(){
   renderFlotaDias();
   if(FLOTA_VISTA==="mapa")renderFlotaMapa(false);
 }
-let flotaDias=null,flotaPos=null,FLOTA_VISTA="tabla",flotaMapa=null,flotaCapaMarc=null,flotaCapaRec=null,flotaCapaEsc=null,flotaGeom=null;
+let flotaDias=null,flotaPos=null,FLOTA_VISTA="tabla",flotaMapa=null,flotaGeom=null;
 // ── Equipos dibujados a escala sobre el mapa ──
 function idGeomFlota(nombre){
   const c=codigoFlota(nombre).trim();
@@ -1135,21 +1138,49 @@ function setRumboFlota(pid,val){
   renderFlotaMapa(false);
 }
 const COL_DIAM={"8":"#1d4ed8","6":"#0891b2"};
-function dibujarEscalaFlota(e,g,deg){
+// ── Mapa 3D (MapLibre GL): se puede girar, inclinar y acercar ──
+let flotaMarcadores=[],flotaMapaListo=false;
+function cargarMapLibre(cb){
+  if(window.maplibregl){cb();return;}
+  if(!document.getElementById("ml-css")){
+    const l=document.createElement("link");l.id="ml-css";l.rel="stylesheet";
+    l.href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css";document.head.appendChild(l);
+  }
+  if(!document.getElementById("ml-js")){
+    const sc=document.createElement("script");sc.id="ml-js";
+    sc.src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js";
+    sc.onload=cb;
+    sc.onerror=()=>{document.getElementById("fmap-info").textContent="No se pudo cargar el mapa 3D (sin conexión a la librería de mapas)";};
+    document.head.appendChild(sc);
+  } else setTimeout(()=>cargarMapLibre(cb),300);
+}
+// Rectángulo [lon,lat] de ancho 2*w centrado en el eje, entre las distancias d1 y d2 desde el carro
+function rectFlota(lat,lon,brg,d1,d2,w){
+  const a=puntoFlota(lat,lon,brg,d1),b=puntoFlota(lat,lon,brg,d2);
+  const q=(pt,sd)=>{const r=puntoFlota(pt[0],pt[1],brg+90,sd);return [r[1],r[0]];};
+  return [[q(a,-w),q(b,-w),q(b,w),q(a,w),q(a,-w)]];
+}
+const LUZ_ESCALA=3; // m sobre el suelo (supuesto; el panel lo dibuja igual en todos)
+function dibujarEscalaFlota(e,g,deg,lin,ext){
   const lat=e.lat,lon=e.lon;
   [0,1].forEach(lado=>{
     const brg=deg+180*lado;
     const spans=(g.lados&&(g.lados[lado]||g.lados[0]))||[];
     let d=0;
+    const tramo=(d1,d2,color)=>{
+      const a=puntoFlota(lat,lon,brg,d1),b=puntoFlota(lat,lon,brg,d2);
+      lin.push({type:"Feature",properties:{color},geometry:{type:"LineString",coordinates:[[a[1],a[0]],[b[1],b[0]]]}});
+      ext.push({type:"Feature",properties:{color,base:LUZ_ESCALA,h:LUZ_ESCALA+1.6},geometry:{type:"Polygon",coordinates:rectFlota(lat,lon,brg,d1,d2,2)}});
+    };
     spans.forEach(([cant,diam,largo])=>{
       for(let i=0;i<cant;i++){
-        L.polyline([puntoFlota(lat,lon,brg,d),puntoFlota(lat,lon,brg,d+largo)],{color:COL_DIAM[diam]||"#0891b2",weight:4,opacity:.95,interactive:false}).addTo(flotaCapaEsc);
+        tramo(d,d+largo,COL_DIAM[diam]||"#0891b2");
         d+=largo;
-        const t=puntoFlota(lat,lon,brg,d); // torre: marca transversal (la rueda va en el sentido del avance)
-        L.polyline([puntoFlota(t[0],t[1],brg+90,-7),puntoFlota(t[0],t[1],brg+90,7)],{color:"#111",weight:3,interactive:false}).addTo(flotaCapaEsc);
+        // torre: columna con la rueda en el sentido del avance
+        ext.push({type:"Feature",properties:{color:"#111111",base:0,h:LUZ_ESCALA+1.6},geometry:{type:"Polygon",coordinates:rectFlota(lat,lon,brg,d-1.5,d+1.5,6)}});
       }
     });
-    if(g.voladizo)L.polyline([puntoFlota(lat,lon,brg,d),puntoFlota(lat,lon,brg,d+g.voladizo)],{color:"#d97706",weight:4,interactive:false}).addTo(flotaCapaEsc);
+    if(g.voladizo)tramo(d,d+g.voladizo,"#d97706");
   });
 }
 function codigoFlota(nombre){
@@ -1162,47 +1193,69 @@ function setVistaFlota(v){
   document.getElementById("flota-vista-mapa").style.display=v==="mapa"?"":"none";
   document.getElementById("fvista-tabla").classList.toggle("on",v==="tabla");
   document.getElementById("fvista-mapa").classList.toggle("on",v==="mapa");
-  if(v==="mapa")setTimeout(()=>renderFlotaMapa(true),50); // el panel estaba oculto: Leaflet necesita medir recién ahora
+  if(v==="mapa")setTimeout(()=>renderFlotaMapa(true),50); // el panel estaba oculto: el mapa necesita medir recién ahora
 }
+function inclinarFlota(){
+  if(!flotaMapa)return;
+  if(flotaMapa.getPitch()>10)flotaMapa.easeTo({pitch:0,bearing:0,duration:600});
+  else flotaMapa.easeTo({pitch:60,duration:600});
+}
+function norteFlota(){if(flotaMapa)flotaMapa.easeTo({bearing:0,duration:500});}
 function verRecorridoFlota(pid){
   const per=document.getElementById("fmap-per");
   if(per.value==="0")per.value="7";
   document.getElementById("fmap-eq").value=String(pid);
-  if(flotaMapa)flotaMapa.closePopup();
+  document.querySelectorAll(".maplibregl-popup").forEach(x=>x.remove());
   renderFlotaMapa(true);
 }
 const PALETA_REC=["#e11d48","#2563eb","#f59e0b","#a21caf","#0891b2","#16a34a","#ea580c","#4f46e5","#be185d","#0d9488"];
 function renderFlotaMapa(ajustar){
   const cont=document.getElementById("flota-mapa");if(!cont)return;
+  if(!flotaData||!flotaData.equipos){document.getElementById("fmap-info").textContent="Sin datos de flota todavía";return;}
+  cargarMapLibre(()=>renderFlotaMapaInt(ajustar));
+}
+function renderFlotaMapaInt(ajustar){
   const info=document.getElementById("fmap-info");
-  if(typeof L==="undefined"){cont.innerHTML='<p style="padding:20px;color:var(--tx2)">No se pudo cargar el mapa (sin conexión a la librería de mapas).</p>';return;}
-  if(!flotaData||!flotaData.equipos){info.textContent="Sin datos de flota todavía";return;}
   if(!flotaMapa){
-    flotaMapa=L.map("flota-mapa").setView([-25.5,-63.8],11);
-    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-      {maxZoom:18,attribution:"Imagery © Esri"}).addTo(flotaMapa);
-    flotaCapaEsc=L.layerGroup().addTo(flotaMapa);
-    flotaCapaRec=L.layerGroup().addTo(flotaMapa);
-    flotaCapaMarc=L.layerGroup().addTo(flotaMapa);
+    flotaMapa=new maplibregl.Map({
+      container:"flota-mapa",
+      style:{version:8,sources:{sat:{type:"raster",tileSize:256,maxzoom:15,attribution:"Imagery © Esri",
+        tiles:["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"]}},
+        layers:[{id:"sat",type:"raster",source:"sat"}]},
+      center:[-63.8,-25.5],zoom:10,maxZoom:19,maxPitch:80,pitch:0,bearing:0,attributionControl:{compact:true}
+    });
+    flotaMapa.addControl(new maplibregl.NavigationControl({visualizePitch:true}),"top-left");
+    flotaMapa.on("load",()=>{
+      const vacio={type:"geojson",data:{type:"FeatureCollection",features:[]}};
+      ["esc-ext","esc-lin","rec"].forEach(id=>flotaMapa.addSource(id,vacio));
+      flotaMapa.addSource("rec-pts",vacio);
+      flotaMapa.addLayer({id:"esc-ext",type:"fill-extrusion",source:"esc-ext",paint:{"fill-extrusion-color":["get","color"],"fill-extrusion-base":["get","base"],"fill-extrusion-height":["get","h"],"fill-extrusion-opacity":.95}});
+      flotaMapa.addLayer({id:"esc-lin",type:"line",source:"esc-lin",paint:{"line-color":["get","color"],"line-width":["interpolate",["linear"],["zoom"],9,2,14,3,18,5]}});
+      flotaMapa.addLayer({id:"rec",type:"line",source:"rec",paint:{"line-color":["get","color"],"line-width":4,"line-opacity":.9}});
+      flotaMapa.addLayer({id:"rec-pts",type:"circle",source:"rec-pts",paint:{"circle-radius":3.5,"circle-color":["get","color"],"circle-stroke-color":"#fff","circle-stroke-width":1}});
+      flotaMapaListo=true;
+      renderFlotaMapaInt(true);
+    });
+    return;
   }
-  flotaMapa.invalidateSize();
-  flotaCapaMarc.clearLayers();flotaCapaRec.clearLayers();flotaCapaEsc.clearLayers();
+  if(!flotaMapaListo)return;
+  flotaMapa.resize();
+  flotaMarcadores.forEach(m=>m.remove());flotaMarcadores=[];
   const ahora=Date.now();
   const sel=document.getElementById("fmap-eq");
-  // lista de equipos del selector (conserva la selección)
   const prev=sel.value;
   sel.innerHTML='<option value="">Todos los equipos</option>'+flotaData.equipos.slice().sort((a,b)=>codigoFlota(a.nombre).localeCompare(codigoFlota(b.nombre),"es",{numeric:true}))
     .map(e=>`<option value="${e.principalId}">${escFlota(codigoFlota(e.nombre))}</option>`).join("");
   sel.value=prev;
   const COL={on:"#16a34a",off:"#8a8a8a",nd:"#e8931a"};
   const visibles=flotaData.equipos.filter(e=>(FLOTA_FILTRO==="todos"||estadoFlota(e,ahora).k===FLOTA_FILTRO)&&e.lat!=null&&e.lon!=null&&(e.lat!==0||e.lon!==0));
-  const bounds=[];
-  visibles.forEach((e,i)=>{
+  const conEscala=document.getElementById("fmap-esc").checked;
+  const lin=[],ext=[],bounds=[];
+  visibles.forEach(e=>{
     const est=estadoFlota(e,ahora),cod=escFlota(codigoFlota(e.nombre));
     const horasSin=e.ultimo_reporte?(ahora-new Date(e.ultimo_reporte).getTime())/3600000:null;
     const txtEst=est.sinSenal?`No transmite hace ${horasSin>=48?Math.round(horasSin/24)+" días":Math.round(horasSin)+" h"}`:est.k==="on"?"Encendido":est.k==="off"?"Apagado":"Sin datos";
     const hm=e.horas_motor!=null?e.horas_motor.toLocaleString("es-AR",{minimumFractionDigits:1,maximumFractionDigits:1})+" h":"—";
-    const icon=L.divIcon({className:"",iconSize:[0,0],html:`<div style="position:absolute;transform:translate(-50%,-50%);text-align:center;white-space:nowrap"><div style="width:16px;height:16px;border-radius:50%;background:${COL[est.k]};border:3px solid #fff;box-shadow:0 0 3px #000;margin:0 auto"></div><div style="font:700 11px sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000">${cod}</div></div>`});
     const g=flotaGeom&&flotaGeom[idGeomFlota(e.nombre)],rb=g?rumboAlasFlota(e):null;
     const pop=`<div style="min-width:200px"><b style="font-size:.95rem">${escFlota(e.nombre)}</b><br><span style="color:${COL[est.k]};font-weight:700">${txtEst}</span>`+
       `<table style="font-size:.8rem;margin-top:6px"><tr><td style="color:#666;padding-right:10px">Horas de motor</td><td><b>${hm}</b></td></tr>`+
@@ -1212,13 +1265,20 @@ function renderFlotaMapa(ajustar){
         `<button type="button" onclick="setRumboFlota('${e.principalId}',document.getElementById('rumbo-${e.principalId}').value)" style="padding:2px 8px;cursor:pointer">Girar</button> `+
         `<button type="button" onclick="setRumboFlota('${e.principalId}','')" style="padding:2px 8px;cursor:pointer">Auto</button></div>`:"")+
       `<button type="button" onclick="verRecorridoFlota('${e.principalId}')" style="margin-top:8px;padding:5px 10px;border:1px solid #16a34a;background:#fff;color:#16a34a;border-radius:6px;cursor:pointer;font-weight:600">Ver recorrido</button></div>`;
-    L.marker([e.lat,e.lon],{icon}).bindPopup(pop).addTo(flotaCapaMarc);
-    if(document.getElementById("fmap-esc").checked&&g)dibujarEscalaFlota(e,g,rb.deg);
-    if(!sel.value||String(e.principalId)===sel.value)bounds.push([e.lat,e.lon]);
+    const el=document.createElement("div");
+    el.style.cssText="width:16px;height:16px;cursor:pointer";
+    el.innerHTML=`<div style="width:16px;height:16px;border-radius:50%;background:${COL[est.k]};border:3px solid #fff;box-shadow:0 0 3px #000;box-sizing:border-box"></div>`+
+      `<div style="position:absolute;top:18px;left:50%;transform:translateX(-50%);white-space:nowrap;font:700 11px sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000">${cod}</div>`;
+    flotaMarcadores.push(new maplibregl.Marker({element:el}).setLngLat([e.lon,e.lat]).setPopup(new maplibregl.Popup({offset:14,maxWidth:"320px"}).setHTML(pop)).addTo(flotaMapa));
+    if(conEscala&&g)dibujarEscalaFlota(e,g,rb.deg,lin,ext);
+    if(!sel.value||String(e.principalId)===sel.value)bounds.push([e.lon,e.lat]);
   });
+  flotaMapa.getSource("esc-lin").setData({type:"FeatureCollection",features:lin});
+  flotaMapa.getSource("esc-ext").setData({type:"FeatureCollection",features:ext});
   // Recorrido filtrable por período y por equipo
   const dias=+document.getElementById("fmap-per").value;
   const eqSel=sel.value;
+  const recL=[],recP=[];
   let txt=`${visibles.length} equipos en el mapa`;
   if(dias>0){
     const hoyAR=new Date(ahora-3*3600000);
@@ -1229,18 +1289,20 @@ function renderFlotaMapa(ajustar){
       if(!eqSel&&!visibles.includes(e))return;
       const pts=((flotaPos&&flotaPos.puntos&&flotaPos.puntos[String(e.principalId)])||[]).filter(p=>new Date(p[0]).getTime()>=desde);
       if(pts.length<2)return;
-      const col=PALETA_REC[i%PALETA_REC.length],cod=escFlota(codigoFlota(e.nombre));
-      const ll=pts.map(p=>[p[1],p[2]]);
-      L.polyline(ll,{color:col,weight:4,opacity:.9}).bindTooltip("Recorrido "+cod).addTo(flotaCapaRec);
-      pts.forEach(p=>L.circleMarker([p[1],p[2]],{radius:3,color:"#fff",weight:1,fillColor:col,fillOpacity:1}).bindTooltip(cod+" · "+fechaFlota(p[0])).addTo(flotaCapaRec));
-      conRec++;ptsTot+=pts.length;ll.forEach(x=>bounds.push(x));
+      const col=PALETA_REC[i%PALETA_REC.length];
+      recL.push({type:"Feature",properties:{color:col},geometry:{type:"LineString",coordinates:pts.map(p=>[p[2],p[1]])}});
+      pts.forEach(p=>{recP.push({type:"Feature",properties:{color:col},geometry:{type:"Point",coordinates:[p[2],p[1]]}});bounds.push([p[2],p[1]]);});
+      conRec++;ptsTot+=pts.length;
     });
     txt+=` · recorrido: ${conRec} equipo${conRec===1?"":"s"} con movimiento (${ptsTot} posiciones)`;
     if(!conRec)txt+=flotaPos?" — sin movimiento registrado en este período":" — todavía no hay historial de posiciones";
   }
+  flotaMapa.getSource("rec").setData({type:"FeatureCollection",features:recL});
+  flotaMapa.getSource("rec-pts").setData({type:"FeatureCollection",features:recP});
   info.textContent=txt;
   if(ajustar&&bounds.length){
-    flotaMapa.fitBounds(bounds,{padding:[30,30],maxZoom:15});
+    const b=bounds.reduce((a,c)=>[[Math.min(a[0][0],c[0]),Math.min(a[0][1],c[1])],[Math.max(a[1][0],c[0]),Math.max(a[1][1],c[1])]],[[bounds[0][0],bounds[0][1]],[bounds[0][0],bounds[0][1]]]);
+    flotaMapa.fitBounds(b,{padding:40,maxZoom:15,duration:600});
   }
 }
 function diasFlotaLista(n){
