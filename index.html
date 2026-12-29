@@ -442,6 +442,7 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
             <option value="0">Sin recorrido</option><option value="1">Hoy</option><option value="3">Últimos 3 días</option><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option>
           </select>
           <select id="fmap-eq" onchange="renderFlotaMapa(true)" style="padding:4px 6px;border:1px solid var(--br);border-radius:5px;font-size:.8rem"><option value="">Todos los equipos</option></select>
+          <label style="font-size:.8rem;cursor:pointer"><input type="checkbox" id="fmap-esc" onchange="renderFlotaMapa(false)"> Ver equipos a escala</label>
           <span id="fmap-info" style="font-size:.75rem;color:var(--tx2)"></span>
         </div>
         <div id="flota-mapa" style="height:560px;border-radius:8px;border:1px solid var(--br)"></div>
@@ -1088,11 +1089,69 @@ async function fetchFlota(){
     const r3=await fetch("data/jdlink_pos.json?t="+Date.now(),{cache:"no-store"});
     flotaPos=r3.ok?await r3.json():null;
   }catch(e){flotaPos=null;}
+  if(!flotaGeom){
+    try{const r4=await fetch("data/equipos_geom.json?t="+Date.now());flotaGeom=r4.ok?await r4.json():null;}catch(e){flotaGeom=null;}
+  }
   renderFlota();
   renderFlotaDias();
   if(FLOTA_VISTA==="mapa")renderFlotaMapa(false);
 }
-let flotaDias=null,flotaPos=null,FLOTA_VISTA="tabla",flotaMapa=null,flotaCapaMarc=null,flotaCapaRec=null;
+let flotaDias=null,flotaPos=null,FLOTA_VISTA="tabla",flotaMapa=null,flotaCapaMarc=null,flotaCapaRec=null,flotaCapaEsc=null,flotaGeom=null;
+// ── Equipos dibujados a escala sobre el mapa ──
+function idGeomFlota(nombre){
+  const c=codigoFlota(nombre).trim();
+  if(/^q1\s*norte$/i.test(c))return "Q1 N";
+  if(/^q1\s*sur$/i.test(c))return "Q1 S";
+  return c.toUpperCase();
+}
+function puntoFlota(lat,lon,brg,d){
+  const r=brg*Math.PI/180;
+  return [lat+d*Math.cos(r)/111320,lon+d*Math.sin(r)/(111320*Math.cos(lat*Math.PI/180))];
+}
+// Rumbo del eje de las alas (° desde el norte, 0–179): manual > estimado por el historial > este-oeste
+function rumboAlasFlota(e){
+  try{const m=localStorage.getItem("flotaRumbo_"+e.principalId);if(m!==null&&m!=="")return {deg:+m,origen:"manual"};}catch(x){}
+  const pts=((flotaPos&&flotaPos.puntos&&flotaPos.puntos[String(e.principalId)])||[]);
+  let sx=0,sy=0,n=0;
+  for(let i=1;i<pts.length;i++){
+    const dy=(pts[i][1]-pts[i-1][1])*111320;
+    const dx=(pts[i][2]-pts[i-1][2])*111320*Math.cos(pts[i][1]*Math.PI/180);
+    if(Math.hypot(dx,dy)<15)continue; // ruido del GPS
+    const a=Math.atan2(dx,dy);        // rumbo del avance
+    sx+=Math.cos(2*a);sy+=Math.sin(2*a);n++;
+  }
+  if(n){
+    let eje=Math.atan2(sy,sx)/2*180/Math.PI;  // eje del avance
+    let alas=(eje+90)%180; if(alas<0)alas+=180; // las alas son perpendiculares al avance
+    return {deg:Math.round(alas),origen:"estimado por el historial"};
+  }
+  return {deg:90,origen:"supuesto (este-oeste)"};
+}
+function setRumboFlota(pid,val){
+  try{
+    if(val===""||val===null)localStorage.removeItem("flotaRumbo_"+pid);
+    else localStorage.setItem("flotaRumbo_"+pid,String(((+val%180)+180)%180));
+  }catch(x){}
+  renderFlotaMapa(false);
+}
+const COL_DIAM={"8":"#1d4ed8","6":"#0891b2"};
+function dibujarEscalaFlota(e,g,deg){
+  const lat=e.lat,lon=e.lon;
+  [0,1].forEach(lado=>{
+    const brg=deg+180*lado;
+    const spans=(g.lados&&(g.lados[lado]||g.lados[0]))||[];
+    let d=0;
+    spans.forEach(([cant,diam,largo])=>{
+      for(let i=0;i<cant;i++){
+        L.polyline([puntoFlota(lat,lon,brg,d),puntoFlota(lat,lon,brg,d+largo)],{color:COL_DIAM[diam]||"#0891b2",weight:4,opacity:.95,interactive:false}).addTo(flotaCapaEsc);
+        d+=largo;
+        const t=puntoFlota(lat,lon,brg,d); // torre: marca transversal (la rueda va en el sentido del avance)
+        L.polyline([puntoFlota(t[0],t[1],brg+90,-7),puntoFlota(t[0],t[1],brg+90,7)],{color:"#111",weight:3,interactive:false}).addTo(flotaCapaEsc);
+      }
+    });
+    if(g.voladizo)L.polyline([puntoFlota(lat,lon,brg,d),puntoFlota(lat,lon,brg,d+g.voladizo)],{color:"#d97706",weight:4,interactive:false}).addTo(flotaCapaEsc);
+  });
+}
 function codigoFlota(nombre){
   const m=(nombre||"").match(/riego\s+(.+?)(?:\s+-\s+.*)?$/i);
   return (m?m[1]:nombre||"?").trim();
@@ -1122,11 +1181,12 @@ function renderFlotaMapa(ajustar){
     flotaMapa=L.map("flota-mapa").setView([-25.5,-63.8],11);
     L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
       {maxZoom:18,attribution:"Imagery © Esri"}).addTo(flotaMapa);
+    flotaCapaEsc=L.layerGroup().addTo(flotaMapa);
     flotaCapaRec=L.layerGroup().addTo(flotaMapa);
     flotaCapaMarc=L.layerGroup().addTo(flotaMapa);
   }
   flotaMapa.invalidateSize();
-  flotaCapaMarc.clearLayers();flotaCapaRec.clearLayers();
+  flotaCapaMarc.clearLayers();flotaCapaRec.clearLayers();flotaCapaEsc.clearLayers();
   const ahora=Date.now();
   const sel=document.getElementById("fmap-eq");
   // lista de equipos del selector (conserva la selección)
@@ -1143,11 +1203,17 @@ function renderFlotaMapa(ajustar){
     const txtEst=est.sinSenal?`No transmite hace ${horasSin>=48?Math.round(horasSin/24)+" días":Math.round(horasSin)+" h"}`:est.k==="on"?"Encendido":est.k==="off"?"Apagado":"Sin datos";
     const hm=e.horas_motor!=null?e.horas_motor.toLocaleString("es-AR",{minimumFractionDigits:1,maximumFractionDigits:1})+" h":"—";
     const icon=L.divIcon({className:"",iconSize:[0,0],html:`<div style="position:absolute;transform:translate(-50%,-50%);text-align:center;white-space:nowrap"><div style="width:16px;height:16px;border-radius:50%;background:${COL[est.k]};border:3px solid #fff;box-shadow:0 0 3px #000;margin:0 auto"></div><div style="font:700 11px sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000">${cod}</div></div>`});
+    const g=flotaGeom&&flotaGeom[idGeomFlota(e.nombre)],rb=g?rumboAlasFlota(e):null;
     const pop=`<div style="min-width:200px"><b style="font-size:.95rem">${escFlota(e.nombre)}</b><br><span style="color:${COL[est.k]};font-weight:700">${txtEst}</span>`+
       `<table style="font-size:.8rem;margin-top:6px"><tr><td style="color:#666;padding-right:10px">Horas de motor</td><td><b>${hm}</b></td></tr>`+
       `<tr><td style="color:#666;padding-right:10px">Último reporte</td><td><b>${fechaFlota(e.ultimo_reporte)}</b></td></tr></table>`+
+      (g?`<div style="font-size:.78rem;margin-top:8px;border-top:1px solid #ddd;padding-top:6px">Ancho real: <b>${g.ancho.toLocaleString("es-AR")} m</b><br>Rumbo de las alas: <b>${rb.deg}°</b> <span style="color:#666">(${rb.origen})</span><br>`+
+        `<input type="number" min="0" max="179" value="${rb.deg}" id="rumbo-${e.principalId}" style="width:62px;padding:2px 4px"> `+
+        `<button type="button" onclick="setRumboFlota('${e.principalId}',document.getElementById('rumbo-${e.principalId}').value)" style="padding:2px 8px;cursor:pointer">Girar</button> `+
+        `<button type="button" onclick="setRumboFlota('${e.principalId}','')" style="padding:2px 8px;cursor:pointer">Auto</button></div>`:"")+
       `<button type="button" onclick="verRecorridoFlota('${e.principalId}')" style="margin-top:8px;padding:5px 10px;border:1px solid #16a34a;background:#fff;color:#16a34a;border-radius:6px;cursor:pointer;font-weight:600">Ver recorrido</button></div>`;
     L.marker([e.lat,e.lon],{icon}).bindPopup(pop).addTo(flotaCapaMarc);
+    if(document.getElementById("fmap-esc").checked&&g)dibujarEscalaFlota(e,g,rb.deg);
     if(!sel.value||String(e.principalId)===sel.value)bounds.push([e.lat,e.lon]);
   });
   // Recorrido filtrable por período y por equipo
