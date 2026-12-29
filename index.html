@@ -1114,12 +1114,19 @@ function puntoFlota(lat,lon,brg,d){
 }
 // Rumbo del eje de las alas (° desde el norte, 0–179): manual por equipo > rumbo base del campo (alineado a los lotes)
 const RUMBO_BASE_DEF=101; // medido sobre los lotes Q3, Q4 y Q5; se puede cambiar con "Alinear al mapa"
+// Rumbo por grupo (letra del equipo): Q alas a 101°, J a 91°, L/M/N/Ñ/R alas casi norte-sur (11°)
+const RUMBO_GRUPO_DEF={Q:101,J:91,L:11,M:11,N:11,"Ñ":11,R:11};
 function rumboBaseFlota(){
   try{const b=localStorage.getItem("flotaRumboBase");if(b!==null&&b!=="")return +b;}catch(x){}
   return RUMBO_BASE_DEF;
 }
 function rumboAlasFlota(e){
   try{const m=localStorage.getItem("flotaRumbo_"+e.principalId);if(m!==null&&m!=="")return {deg:+m,origen:"manual"};}catch(x){}
+  let propia=false;try{propia=(localStorage.getItem("flotaRumboBase")||"")!=="";}catch(x){}
+  if(!propia){
+    const c=String(codigoFlota(e.nombre)||"").trim().charAt(0).toUpperCase();
+    if(RUMBO_GRUPO_DEF[c]!==undefined)return {deg:RUMBO_GRUPO_DEF[c],origen:"grupo "+c};
+  }
   return {deg:rumboBaseFlota(),origen:"base del campo"};
 }
 // Toma el giro actual del mapa como rumbo base (girás el mapa hasta que los lotes queden derechos y tocás el botón)
@@ -1302,7 +1309,7 @@ function renderFlotaMapaInt(ajustar){
   }
   flotaMapa.getSource("rec").setData({type:"FeatureCollection",features:recL});
   flotaMapa.getSource("rec-pts").setData({type:"FeatureCollection",features:recP});
-  if(conEscala)txt+=` · rumbo base de las alas: ${rumboBaseFlota()}°`;
+  if(conEscala)txt+=` · rumbo base de las alas: ${rumboBaseFlota()}° (Q 101°, J 91°, L M N Ñ R 11°)`;
   info.textContent=txt;
   if(ajustar&&bounds.length){
     const b=bounds.reduce((a,c)=>[[Math.min(a[0][0],c[0]),Math.min(a[0][1],c[1])],[Math.max(a[1][0],c[0]),Math.max(a[1][1],c[1])]],[[bounds[0][0],bounds[0][1]],[bounds[0][0],bounds[0][1]]]);
