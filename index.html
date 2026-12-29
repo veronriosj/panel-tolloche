@@ -4039,8 +4039,10 @@ function renderRiegoFT(){
           style="width:70px;padding:4px 6px;border:1px solid var(--br);border-radius:5px"
           onchange="guardarAvanceRiegoFT('${clave}',this.value,this)">%</td>`;
 
+    const cu=+r.cumpl||0;
+    const fondo=cu>=100?"background:#c8f0d2":cu>0?"background:#fff3b0":"";
     return `
-    <tr>
+    <tr style="${fondo}">
     <td style="${bd}">${r.lote||"—"}</td><td style="${bd}">S${numSemanaFT(r.wk??0)} · ${fechaSemanaFT(r.wk)}</td><td style="${bd}">${r.equipo||"—"}</td>
     <td style="${bd};font-weight:700">${r.pct??"—"}%</td><td style="${bd}">${r.mm??"—"} mm</td><td style="${bd}">${horasReg!==null?horasReg.toFixed(1)+" h":"—"}</td>
     ${celdaAvance}
