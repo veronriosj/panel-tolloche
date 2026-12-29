@@ -445,6 +445,7 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
           <label style="font-size:.8rem;cursor:pointer"><input type="checkbox" id="fmap-esc" onchange="renderFlotaMapa(false)"> Ver equipos a escala</label>
           <button type="button" class="jdf" onclick="inclinarFlota()">3D</button>
           <button type="button" class="jdf" onclick="norteFlota()">Norte arriba</button>
+          <button type="button" class="jdf" onclick="alinearBaseFlota()" title="Girá el mapa hasta que los lotes queden derechos y tocá acá: los equipos toman ese rumbo">Alinear equipos al mapa</button>
           <span id="fmap-info" style="font-size:.75rem;color:var(--tx2)"></span>
         </div>
         <div id="flota-mapa" style="height:560px;border-radius:8px;border:1px solid var(--br)"></div>
@@ -1111,24 +1112,26 @@ function puntoFlota(lat,lon,brg,d){
   const r=brg*Math.PI/180;
   return [lat+d*Math.cos(r)/111320,lon+d*Math.sin(r)/(111320*Math.cos(lat*Math.PI/180))];
 }
-// Rumbo del eje de las alas (° desde el norte, 0–179): manual > estimado por el historial > este-oeste
+// Rumbo del eje de las alas (° desde el norte, 0–179): manual por equipo > rumbo base del campo (alineado a los lotes)
+const RUMBO_BASE_DEF=101; // medido sobre los lotes Q3, Q4 y Q5; se puede cambiar con "Alinear al mapa"
+function rumboBaseFlota(){
+  try{const b=localStorage.getItem("flotaRumboBase");if(b!==null&&b!=="")return +b;}catch(x){}
+  return RUMBO_BASE_DEF;
+}
 function rumboAlasFlota(e){
   try{const m=localStorage.getItem("flotaRumbo_"+e.principalId);if(m!==null&&m!=="")return {deg:+m,origen:"manual"};}catch(x){}
-  const pts=((flotaPos&&flotaPos.puntos&&flotaPos.puntos[String(e.principalId)])||[]);
-  let sx=0,sy=0,n=0;
-  for(let i=1;i<pts.length;i++){
-    const dy=(pts[i][1]-pts[i-1][1])*111320;
-    const dx=(pts[i][2]-pts[i-1][2])*111320*Math.cos(pts[i][1]*Math.PI/180);
-    if(Math.hypot(dx,dy)<15)continue; // ruido del GPS
-    const a=Math.atan2(dx,dy);        // rumbo del avance
-    sx+=Math.cos(2*a);sy+=Math.sin(2*a);n++;
-  }
-  if(n){
-    let eje=Math.atan2(sy,sx)/2*180/Math.PI;  // eje del avance
-    let alas=(eje+90)%180; if(alas<0)alas+=180; // las alas son perpendiculares al avance
-    return {deg:Math.round(alas),origen:"estimado por el historial"};
-  }
-  return {deg:90,origen:"supuesto (este-oeste)"};
+  return {deg:rumboBaseFlota(),origen:"base del campo"};
+}
+// Toma el giro actual del mapa como rumbo base (girás el mapa hasta que los lotes queden derechos y tocás el botón)
+function alinearBaseFlota(){
+  if(!flotaMapa)return;
+  const deg=Math.round((((flotaMapa.getBearing()%180)+180)%180));
+  try{localStorage.setItem("flotaRumboBase",String(deg));}catch(x){}
+  renderFlotaMapa(false);
+}
+function reiniciarBaseFlota(){
+  try{localStorage.removeItem("flotaRumboBase");}catch(x){}
+  renderFlotaMapa(false);
 }
 function setRumboFlota(pid,val){
   try{
@@ -1299,6 +1302,7 @@ function renderFlotaMapaInt(ajustar){
   }
   flotaMapa.getSource("rec").setData({type:"FeatureCollection",features:recL});
   flotaMapa.getSource("rec-pts").setData({type:"FeatureCollection",features:recP});
+  if(conEscala)txt+=` · rumbo base de las alas: ${rumboBaseFlota()}°`;
   info.textContent=txt;
   if(ajustar&&bounds.length){
     const b=bounds.reduce((a,c)=>[[Math.min(a[0][0],c[0]),Math.min(a[0][1],c[1])],[Math.max(a[1][0],c[0]),Math.max(a[1][1],c[1])]],[[bounds[0][0],bounds[0][1]],[bounds[0][0],bounds[0][1]]]);
