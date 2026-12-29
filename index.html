@@ -3591,16 +3591,17 @@ function renderHorasSemanaEquipoEficiencia(wkSel,eqSel){
       .sort((a,b)=>b[1].prog-a[1].prog)
       .forEach(([eq,v])=>{
         const pct=v.prog>0?(v.real/v.prog*100):0;
-        filas.push(`<tr><td>S${wk+1} · ${fechaSemanaFT(wk)}</td><td>${eq}</td><td>${v.prog.toFixed(1)} hs</td><td>${v.real.toFixed(1)} hs</td><td>${pct.toFixed(0)}%</td></tr>`);
+        filas.push(`<tr><td>S${numSemanaFT(wk)} · ${fechaSemanaFT(wk)}</td><td>${eq}</td><td>${v.prog.toFixed(1)} hs</td><td>${v.real.toFixed(1)} hs</td><td>${pct.toFixed(0)}%</td></tr>`);
       });
   });
   tbody.innerHTML=filas.length?filas.join(""):`<tr><td colspan="5" style="text-align:center;color:#888">Sin datos</td></tr>`;
 }
 
 const MESES_ES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+function numSemanaFT(wk){return (wk||0)+19;} // número de semana ISO, como en el programa de Pepe
 function fechaObjSemanaFT(wk){
-  // Semana 1 (wk=0) empieza el 11-may-2026, +7 días por semana (ajustado para coincidir con Balance Hídrico FT)
-  const base=new Date(2026,4,11);
+  // wk=0 = lunes 04-may-2026 (S19), +7 días por semana: idéntico al programa de Pepe
+  const base=new Date(2026,4,4);
   return new Date(base.getTime()+(wk||0)*7*86400000);
 }
 function fechaSemanaFT(wk){
@@ -3696,7 +3697,7 @@ async function exportarRiegoFT(){
     const h=horasDelRegistroFT(r);
     return {
       "Lote":r.lote||"",
-      "Semana":"S"+((r.wk??0)+1),
+      "Semana":"S"+numSemanaFT(r.wk??0),
       "Inicio de semana":fechaSemanaFT(r.wk),
       "Equipo":r.equipo||"",
       "% Avance programado":r.pct??"",
@@ -3765,14 +3766,14 @@ function poblarSemPick(id){
   if(menu.dataset.semanas!==sems.join(",")){
     menu.dataset.semanas=sems.join(",");
     menu.innerHTML=`<div class="semsel-quick"><a onclick="semPickSet('${id}',[])">Todas</a><a onclick="semPickUlt('${id}',2)">Últimas 2</a><a onclick="semPickUlt('${id}',4)">Últimas 4</a></div>`+
-      sems.map(w=>`<label><input type="checkbox" class="${id}-chk" value="${w}" onchange="aplicarSemPick('${id}')">S${w+1} · ${fechaSemanaFT(w)}</label>`).join("");
+      sems.map(w=>`<label><input type="checkbox" class="${id}-chk" value="${w}" onchange="aplicarSemPick('${id}')">S${numSemanaFT(w)} · ${fechaSemanaFT(w)}</label>`).join("");
   }
   menu.querySelectorAll("."+id+"-chk").forEach(c=>c.checked=SEM_PICK[id].includes(Number(c.value)));
   textoSemPick(id);
 }
 function textoSemPick(id){
   const b=document.getElementById(id+"-btn");if(!b)return;const v=SEM_PICK[id]||[];
-  b.textContent=!v.length?"Toda semana ▾":v.length===1?`S${v[0]+1} · ${fechaSemanaFT(v[0])} ▾`:`${v.length} semanas ▾`;
+  b.textContent=!v.length?"Toda semana ▾":v.length===1?`S${numSemanaFT(v[0])} · ${fechaSemanaFT(v[0])} ▾`:`${v.length} semanas ▾`;
 }
 function aplicarSemPick(id){
   SEM_PICK[id]=[...document.querySelectorAll("."+id+"-chk:checked")].map(c=>Number(c.value));
@@ -3861,9 +3862,9 @@ function renderPendientesFT(){
     let h=`<tr onclick="PEND_ABIERTOS['${e.equipo}']=!PEND_ABIERTOS['${e.equipo}'];renderPendientesFT()" style="cursor:pointer">
       <td><b>${PEND_ABIERTOS[e.equipo]?"▾":"▸"} ${nombreEqFT(e.equipo)}</b></td><td>${e.pasadas.length}</td><td>${lotes.join(", ")}</td>
       <td><b>${f1(e.horas)} h</b>${e.sinHoras?` <span style="font-size:.7rem;color:var(--tx2)">(+${e.sinHoras} sin metros)</span>`:""}</td>
-      <td style="color:${col};font-weight:600">${f1(dias)}</td><td${vieja}>S${e.wkMin+1} · ${fechaSemanaFT(e.wkMin)}</td></tr>`;
+      <td style="color:${col};font-weight:600">${f1(dias)}</td><td${vieja}>S${numSemanaFT(e.wkMin)} · ${fechaSemanaFT(e.wkMin)}</td></tr>`;
     if(PEND_ABIERTOS[e.equipo]){
-      h+=e.pasadas.map(p=>`<tr style="background:var(--ci);font-size:.74rem"><td></td><td>S${p.wk+1} · ${fechaSemanaFT(p.wk)}</td><td>${p.lote} · ${p.avance}% avance · ${p.mm} mm</td>
+      h+=e.pasadas.map(p=>`<tr style="background:var(--ci);font-size:.74rem"><td></td><td>S${numSemanaFT(p.wk)} · ${fechaSemanaFT(p.wk)}</td><td>${p.lote} · ${p.avance}% avance · ${p.mm} mm</td>
         <td>${p.rest===null?"sin metros":f1(p.rest)+" h"}</td><td colspan="2">${p.pct}% completado${p.horas!==null?" de "+f1(p.horas)+" h":""}</td></tr>`).join("");
     }
     return h;
@@ -3872,7 +3873,7 @@ function renderPendientesFT(){
 function exportPendientesFT(){
   const {eqs}=pendFiltradosFT(calcPendientesFT());
   const filas=[["Equipo","Semana","Fecha semana","Lote","% avance","mm","% completado","Horas pasada","Horas restantes"]];
-  eqs.forEach(e=>e.pasadas.forEach(p=>filas.push([nombreEqFT(e.equipo),"S"+(p.wk+1),fechaSemanaFT(p.wk),p.lote,p.avance,p.mm,p.pct,
+  eqs.forEach(e=>e.pasadas.forEach(p=>filas.push([nombreEqFT(e.equipo),"S"+numSemanaFT(p.wk),fechaSemanaFT(p.wk),p.lote,p.avance,p.mm,p.pct,
     p.horas===null?"":p.horas.toFixed(1).replace(".",","),p.rest===null?"":p.rest.toFixed(1).replace(".",",")])));
   const csv="\ufeff"+filas.map(f=>f.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(";")).join("\r\n");
   const a=document.createElement("a");
@@ -3905,7 +3906,7 @@ function pobFilRiegoFT(){
     menu.innerHTML=sems.map(s=>`
       <label style="display:flex;align-items:center;gap:5px;font-size:.82rem;padding:3px 4px;white-space:nowrap;cursor:pointer">
         <input type="checkbox" class="frftsem-chk" value="${s}" onchange="aplicarSemanasRFT()">
-        S${s+1} · ${fechaSemanaFT(s)}
+        S${numSemanaFT(s)} · ${fechaSemanaFT(s)}
       </label>`).join("");
     SEMANAS_ELEGIDAS_RFT=[]; // ninguna tildada = "toda semana", igual que antes
   }
@@ -3926,7 +3927,7 @@ function aplicarSemanasRFT(){
   SEMANAS_ELEGIDAS_RFT=[...document.querySelectorAll(".frftsem-chk:checked")].map(el=>Number(el.value));
   const btn=document.getElementById("frftsem-btn");
   btn.textContent=SEMANAS_ELEGIDAS_RFT.length===0?"Toda semana ▾":
-    SEMANAS_ELEGIDAS_RFT.length===1?`S${SEMANAS_ELEGIDAS_RFT[0]+1} ▾`:
+    SEMANAS_ELEGIDAS_RFT.length===1?`S${numSemanaFT(SEMANAS_ELEGIDAS_RFT[0])} ▾`:
     `${SEMANAS_ELEGIDAS_RFT.length} semanas ▾`;
   filRiegoFT();
   renderParetoEficiencia();
@@ -4022,7 +4023,7 @@ function renderRiegoFT(){
       const tach="text-decoration:line-through";
       return `
     <tr style="background:#fce9e9;color:#a05252">
-    <td style="${bd};${tach}">${escFlota(r.lote)||"—"}</td><td style="${bd};${tach}">S${(r.wk??0)+1} · ${fechaSemanaFT(r.wk)}</td><td style="${bd};${tach}">${escFlota(r.equipo)||"—"}</td>
+    <td style="${bd};${tach}">${escFlota(r.lote)||"—"}</td><td style="${bd};${tach}">S${numSemanaFT(r.wk??0)} · ${fechaSemanaFT(r.wk)}</td><td style="${bd};${tach}">${escFlota(r.equipo)||"—"}</td>
     <td style="${bd};${tach}">${r.pct??"—"}%</td><td style="${bd};${tach}">${r.mm??"—"} mm</td><td style="${bd}">—</td>
     <td style="${bd}"><b>🚫 Cancelada</b>${r.motivo?`<br><span style="font-size:.75rem">${escFlota(r.motivo)}</span>`:""}</td>
     <td>${escFlota(r.autor)||"—"}</td></tr>`;
@@ -4040,7 +4041,7 @@ function renderRiegoFT(){
 
     return `
     <tr>
-    <td style="${bd}">${r.lote||"—"}</td><td style="${bd}">S${(r.wk??0)+1} · ${fechaSemanaFT(r.wk)}</td><td style="${bd}">${r.equipo||"—"}</td>
+    <td style="${bd}">${r.lote||"—"}</td><td style="${bd}">S${numSemanaFT(r.wk??0)} · ${fechaSemanaFT(r.wk)}</td><td style="${bd}">${r.equipo||"—"}</td>
     <td style="${bd};font-weight:700">${r.pct??"—"}%</td><td style="${bd}">${r.mm??"—"} mm</td><td style="${bd}">${horasReg!==null?horasReg.toFixed(1)+" h":"—"}</td>
     ${celdaAvance}
     <td>${r.autor||"—"}</td></tr>`;
@@ -4167,7 +4168,7 @@ function renderMapaFT(){
       const nombreEstado={verde:"✅ Completado",amarillo:"🟡 Pendiente, en plazo",rojo:"⚠️ Tardío",gris:"⚪ Sin programa"}[estado];
       let html=`<b>${feature.properties.lote}</b><br>${nombreEstado}<br>Superficie: ${areaTxt}`;
       if(detalle){
-        html+=`<br>Semana: S${(detalle.wk??0)+1} · ${fechaSemanaFT(detalle.wk)}<br>Equipo: ${detalle.equipo||"—"}<br>% Avance: ${detalle.pct??"—"}%<br>% cumplido: ${detalle.cumpl??0}%`;
+        html+=`<br>Semana: S${numSemanaFT(detalle.wk??0)} · ${fechaSemanaFT(detalle.wk)}<br>Equipo: ${detalle.equipo||"—"}<br>% Avance: ${detalle.pct??"—"}%<br>% cumplido: ${detalle.cumpl??0}%`;
       }
       layer.bindPopup(html);
     }
@@ -4329,7 +4330,7 @@ function pobFilPruebaER(){
   const sems=[...new Set(riegoFTData.map(r=>r.wk).filter(v=>v!==undefined&&v!==null))].sort((a,b)=>b-a);
   selLote.innerHTML="<option value=''>Todo lote</option>"+lotes.map(l=>`<option value="${l}">${l}</option>`).join("");
   selEq.innerHTML="<option value=''>Todo equipo</option>"+eqs.map(e=>`<option value="${e}">${e}</option>`).join("");
-  selSem.innerHTML="<option value=''>Toda semana</option>"+sems.map(s=>`<option value="${s}">S${s+1} · ${fechaSemanaFT(s)}</option>`).join("");
+  selSem.innerHTML="<option value=''>Toda semana</option>"+sems.map(s=>`<option value="${s}">S${numSemanaFT(s)} · ${fechaSemanaFT(s)}</option>`).join("");
 
   if(lotes.includes(valLote))selLote.value=valLote;
   if(eqs.includes(valEq))selEq.value=valEq;
@@ -4361,7 +4362,7 @@ function renderPruebaER(){
   if(estSel==="tarde")filas=filas.filter(r=>esTardioFT(r));
 
   document.getElementById("prueba-er-cnt").textContent=
-    `${equiposConDatos} de ${totalEquiposGeo} equipos de riego con datos de lote en el historial · mostrando semana S${semanaAMostrar!==null?semanaAMostrar+1:"—"}`;
+    `${equiposConDatos} de ${totalEquiposGeo} equipos de riego con datos de lote en el historial · mostrando semana S${semanaAMostrar!==null?numSemanaFT(semanaAMostrar):"—"}`;
 
   const avancesDetectados=avanceDetectadoParaFilasFT(filas,mapaTransiciones);
 
@@ -4370,7 +4371,7 @@ function renderPruebaER(){
     const avanceManual=r.cumpl>0?r.cumpl:undefined;
     const horasTeoricas=horasDelRegistroFT(r);
     return `<tr>
-      <td>${r.lote||"—"}</td><td>S${(r.wk??0)+1} · ${fechaSemanaFT(r.wk)}</td><td>${r.equipo||"—"}</td>
+      <td>${r.lote||"—"}</td><td>S${numSemanaFT(r.wk??0)} · ${fechaSemanaFT(r.wk)}</td><td>${r.equipo||"—"}</td>
       <td style="font-weight:700">${r.pct??"—"}%</td>
       <td>${horasTeoricas!==null?horasTeoricas.toFixed(1)+" h":"—"}</td>
       <td>${(avanceManual!==undefined&&avanceManual!==null&&avanceManual!=="")?avanceManual+"%":"—"}</td>
