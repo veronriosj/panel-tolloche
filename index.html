@@ -1300,6 +1300,8 @@ function renderFlotaMapaInt(ajustar){
   flotaMapa.getSource("rec").setData({type:"FeatureCollection",features:recL});
   flotaMapa.getSource("rec-pts").setData({type:"FeatureCollection",features:recP});
   if(conEscala)txt+=` · rumbo base de las alas: ${rumboBaseFlota()}° (Q 101°, J 91°, L M N Ñ R 11°)`;
+  try{const sv=[];flotaData.equipos.forEach(e=>{const v=localStorage.getItem("flotaRumbo_"+e.principalId);if(v!==null&&v!=="")sv.push(codigoFlota(e.nombre)+" "+v+"°");});
+    if(sv.length)txt+=" · TUS GIROS GUARDADOS: "+sv.join(", ");}catch(x){}
   info.textContent=txt;
   if(ajustar&&bounds.length){
     const b=bounds.reduce((a,c)=>[[Math.min(a[0][0],c[0]),Math.min(a[0][1],c[1])],[Math.max(a[1][0],c[0]),Math.max(a[1][1],c[1])]],[[bounds[0][0],bounds[0][1]],[bounds[0][0],bounds[0][1]]]);
