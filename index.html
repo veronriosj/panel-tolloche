@@ -442,7 +442,7 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
             <option value="0">Sin recorrido</option><option value="1">Hoy</option><option value="3">Últimos 3 días</option><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option>
           </select>
           <select id="fmap-eq" onchange="renderFlotaMapa(true)" style="padding:4px 6px;border:1px solid var(--br);border-radius:5px;font-size:.8rem"><option value="">Todos los equipos</option></select>
-          <label style="font-size:.8rem;cursor:pointer"><input type="checkbox" id="fmap-esc" onchange="renderFlotaMapa(false)"> Ver equipos a escala</label>
+          <input type="checkbox" id="fmap-esc" checked style="display:none">
           <button type="button" class="jdf" onclick="inclinarFlota()">3D</button>
           <button type="button" class="jdf" onclick="norteFlota()">Norte arriba</button>
           <button type="button" class="jdf" onclick="alinearBaseFlota()" title="Girá el mapa hasta que los lotes queden derechos y tocá acá: los equipos toman ese rumbo">Alinear equipos al mapa</button>
