@@ -137,6 +137,16 @@ def main():
         json.dump({"updated_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M") + " UTC",
                    "equipos": equipos, "errores": errores}, f, ensure_ascii=False)
     print(f"{OUT} guardado ({len(equipos)} equipos, {len(errores)} errores)")
+    # Historial de posiciones para el recorrido (sin llamadas extra a la API)
+    try:
+        import jdpos
+        pos = jdpos.cargar()
+        for e in equipos:
+            if e.get("lat") is not None and e.get("ultimo_reporte"):
+                jdpos.agregar(pos, e.get("principalId"), [(e["ultimo_reporte"], e["lat"], e["lon"])])
+        jdpos.guardar(pos)
+    except Exception as ex:
+        print("No se pudo guardar el historial de posiciones:", ex)
 
 
 if __name__ == "__main__":

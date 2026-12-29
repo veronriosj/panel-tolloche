@@ -1,0 +1,46 @@
+name: Recorrido historico John Deere
+
+on:
+  workflow_dispatch:
+    inputs:
+      dias:
+        description: "Cuantos dias hacia atras"
+        default: "30"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jdlink
+  cancel-in-progress: false
+
+jobs:
+  pos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Consultar posiciones
+        env:
+          DEERE_CLIENT_ID: ${{ secrets.DEERE_CLIENT_ID }}
+          DEERE_CLIENT_SECRET: ${{ secrets.DEERE_CLIENT_SECRET }}
+          DEERE_REFRESH_TOKEN: ${{ secrets.DEERE_REFRESH_TOKEN }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          REPO: ${{ github.repository }}
+          DIAS: ${{ github.event.inputs.dias || '30' }}
+        run: |
+          pip install --quiet pynacl requests
+          python fetch_jdlink_pos.py
+
+      - name: Guardar data/jdlink_pos.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/jdlink_pos.json
+          git diff --cached --quiet && exit 0
+          git commit -m "flota: historial de posiciones"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1

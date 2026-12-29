@@ -427,11 +427,26 @@ table.mt tbody td{padding:6px 9px;border-bottom:1px solid var(--br);vertical-ali
   <div class="card">
     <div class="ch">
       <h3>John Deere — equipos de riego (telemetría)</h3>
-      <span id="flota-sync" style="font-size:.72rem;color:var(--tx2)">Cargando...</span>
+      <div>
+        <button type="button" id="fvista-tabla" class="jdf on" onclick="setVistaFlota('tabla')">Tabla</button>
+        <button type="button" id="fvista-mapa" class="jdf" onclick="setVistaFlota('mapa')">Mapa</button>
+        <span id="flota-sync" style="font-size:.72rem;color:var(--tx2);margin-left:8px">Cargando...</span>
+      </div>
     </div>
     <div class="cb">
       <div id="flota-filtros" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
-      <div style="overflow-x:auto">
+      <div id="flota-vista-mapa" style="display:none">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+          <label style="font-size:.78rem;color:var(--tx2)">Recorrido</label>
+          <select id="fmap-per" onchange="renderFlotaMapa(false)" style="padding:4px 6px;border:1px solid var(--br);border-radius:5px;font-size:.8rem">
+            <option value="0">Sin recorrido</option><option value="1">Hoy</option><option value="3">Últimos 3 días</option><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option>
+          </select>
+          <select id="fmap-eq" onchange="renderFlotaMapa(true)" style="padding:4px 6px;border:1px solid var(--br);border-radius:5px;font-size:.8rem"><option value="">Todos los equipos</option></select>
+          <span id="fmap-info" style="font-size:.75rem;color:var(--tx2)"></span>
+        </div>
+        <div id="flota-mapa" style="height:560px;border-radius:8px;border:1px solid var(--br)"></div>
+      </div>
+      <div id="flota-vista-tabla" style="overflow-x:auto">
         <table class="mt">
           <thead><tr>
             <th>Camión</th><th>Modelo</th><th>Horas de motor</th><th>Último tramo</th><th>Último reporte</th><th>Ubicación</th>
@@ -1069,10 +1084,99 @@ async function fetchFlota(){
     const r2=await fetch("data/jdlink_dias.json?t="+Date.now(),{cache:"no-store"});
     flotaDias=r2.ok?await r2.json():null;
   }catch(e){flotaDias=null;}
+  try{
+    const r3=await fetch("data/jdlink_pos.json?t="+Date.now(),{cache:"no-store"});
+    flotaPos=r3.ok?await r3.json():null;
+  }catch(e){flotaPos=null;}
   renderFlota();
   renderFlotaDias();
+  if(FLOTA_VISTA==="mapa")renderFlotaMapa(false);
 }
-let flotaDias=null;
+let flotaDias=null,flotaPos=null,FLOTA_VISTA="tabla",flotaMapa=null,flotaCapaMarc=null,flotaCapaRec=null;
+function codigoFlota(nombre){
+  const m=(nombre||"").match(/riego\s+(.+?)(?:\s+-\s+.*)?$/i);
+  return (m?m[1]:nombre||"?").trim();
+}
+function setVistaFlota(v){
+  FLOTA_VISTA=v;
+  document.getElementById("flota-vista-tabla").style.display=v==="tabla"?"":"none";
+  document.getElementById("flota-vista-mapa").style.display=v==="mapa"?"":"none";
+  document.getElementById("fvista-tabla").classList.toggle("on",v==="tabla");
+  document.getElementById("fvista-mapa").classList.toggle("on",v==="mapa");
+  if(v==="mapa")setTimeout(()=>renderFlotaMapa(true),50); // el panel estaba oculto: Leaflet necesita medir recién ahora
+}
+function verRecorridoFlota(pid){
+  const per=document.getElementById("fmap-per");
+  if(per.value==="0")per.value="7";
+  document.getElementById("fmap-eq").value=String(pid);
+  if(flotaMapa)flotaMapa.closePopup();
+  renderFlotaMapa(true);
+}
+const PALETA_REC=["#e11d48","#2563eb","#f59e0b","#a21caf","#0891b2","#16a34a","#ea580c","#4f46e5","#be185d","#0d9488"];
+function renderFlotaMapa(ajustar){
+  const cont=document.getElementById("flota-mapa");if(!cont)return;
+  const info=document.getElementById("fmap-info");
+  if(typeof L==="undefined"){cont.innerHTML='<p style="padding:20px;color:var(--tx2)">No se pudo cargar el mapa (sin conexión a la librería de mapas).</p>';return;}
+  if(!flotaData||!flotaData.equipos){info.textContent="Sin datos de flota todavía";return;}
+  if(!flotaMapa){
+    flotaMapa=L.map("flota-mapa").setView([-25.5,-63.8],11);
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      {maxZoom:18,attribution:"Imagery © Esri"}).addTo(flotaMapa);
+    flotaCapaRec=L.layerGroup().addTo(flotaMapa);
+    flotaCapaMarc=L.layerGroup().addTo(flotaMapa);
+  }
+  flotaMapa.invalidateSize();
+  flotaCapaMarc.clearLayers();flotaCapaRec.clearLayers();
+  const ahora=Date.now();
+  const sel=document.getElementById("fmap-eq");
+  // lista de equipos del selector (conserva la selección)
+  const prev=sel.value;
+  sel.innerHTML='<option value="">Todos los equipos</option>'+flotaData.equipos.slice().sort((a,b)=>codigoFlota(a.nombre).localeCompare(codigoFlota(b.nombre),"es",{numeric:true}))
+    .map(e=>`<option value="${e.principalId}">${escFlota(codigoFlota(e.nombre))}</option>`).join("");
+  sel.value=prev;
+  const COL={on:"#16a34a",off:"#8a8a8a",nd:"#e8931a"};
+  const visibles=flotaData.equipos.filter(e=>(FLOTA_FILTRO==="todos"||estadoFlota(e,ahora).k===FLOTA_FILTRO)&&e.lat!=null&&e.lon!=null&&(e.lat!==0||e.lon!==0));
+  const bounds=[];
+  visibles.forEach((e,i)=>{
+    const est=estadoFlota(e,ahora),cod=escFlota(codigoFlota(e.nombre));
+    const horasSin=e.ultimo_reporte?(ahora-new Date(e.ultimo_reporte).getTime())/3600000:null;
+    const txtEst=est.sinSenal?`No transmite hace ${horasSin>=48?Math.round(horasSin/24)+" días":Math.round(horasSin)+" h"}`:est.k==="on"?"Encendido":est.k==="off"?"Apagado":"Sin datos";
+    const hm=e.horas_motor!=null?e.horas_motor.toLocaleString("es-AR",{minimumFractionDigits:1,maximumFractionDigits:1})+" h":"—";
+    const icon=L.divIcon({className:"",iconSize:[0,0],html:`<div style="position:absolute;transform:translate(-50%,-50%);text-align:center;white-space:nowrap"><div style="width:16px;height:16px;border-radius:50%;background:${COL[est.k]};border:3px solid #fff;box-shadow:0 0 3px #000;margin:0 auto"></div><div style="font:700 11px sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000">${cod}</div></div>`});
+    const pop=`<div style="min-width:200px"><b style="font-size:.95rem">${escFlota(e.nombre)}</b><br><span style="color:${COL[est.k]};font-weight:700">${txtEst}</span>`+
+      `<table style="font-size:.8rem;margin-top:6px"><tr><td style="color:#666;padding-right:10px">Horas de motor</td><td><b>${hm}</b></td></tr>`+
+      `<tr><td style="color:#666;padding-right:10px">Último reporte</td><td><b>${fechaFlota(e.ultimo_reporte)}</b></td></tr></table>`+
+      `<button type="button" onclick="verRecorridoFlota('${e.principalId}')" style="margin-top:8px;padding:5px 10px;border:1px solid #16a34a;background:#fff;color:#16a34a;border-radius:6px;cursor:pointer;font-weight:600">Ver recorrido</button></div>`;
+    L.marker([e.lat,e.lon],{icon}).bindPopup(pop).addTo(flotaCapaMarc);
+    if(!sel.value||String(e.principalId)===sel.value)bounds.push([e.lat,e.lon]);
+  });
+  // Recorrido filtrable por período y por equipo
+  const dias=+document.getElementById("fmap-per").value;
+  const eqSel=sel.value;
+  let txt=`${visibles.length} equipos en el mapa`;
+  if(dias>0){
+    const hoyAR=new Date(ahora-3*3600000);
+    const desde=dias===1?Date.UTC(hoyAR.getUTCFullYear(),hoyAR.getUTCMonth(),hoyAR.getUTCDate(),3):ahora-dias*86400000;
+    let conRec=0,ptsTot=0;
+    flotaData.equipos.forEach((e,i)=>{
+      if(eqSel&&String(e.principalId)!==eqSel)return;
+      if(!eqSel&&!visibles.includes(e))return;
+      const pts=((flotaPos&&flotaPos.puntos&&flotaPos.puntos[String(e.principalId)])||[]).filter(p=>new Date(p[0]).getTime()>=desde);
+      if(pts.length<2)return;
+      const col=PALETA_REC[i%PALETA_REC.length],cod=escFlota(codigoFlota(e.nombre));
+      const ll=pts.map(p=>[p[1],p[2]]);
+      L.polyline(ll,{color:col,weight:4,opacity:.9}).bindTooltip("Recorrido "+cod).addTo(flotaCapaRec);
+      pts.forEach(p=>L.circleMarker([p[1],p[2]],{radius:3,color:"#fff",weight:1,fillColor:col,fillOpacity:1}).bindTooltip(cod+" · "+fechaFlota(p[0])).addTo(flotaCapaRec));
+      conRec++;ptsTot+=pts.length;ll.forEach(x=>bounds.push(x));
+    });
+    txt+=` · recorrido: ${conRec} equipo${conRec===1?"":"s"} con movimiento (${ptsTot} posiciones)`;
+    if(!conRec)txt+=flotaPos?" — sin movimiento registrado en este período":" — todavía no hay historial de posiciones";
+  }
+  info.textContent=txt;
+  if(ajustar&&bounds.length){
+    flotaMapa.fitBounds(bounds,{padding:[30,30],maxZoom:15});
+  }
+}
 function diasFlotaLista(n){
   const hoy=new Date(Date.now()-3*3600000); // día calendario Argentina
   const out=[];
@@ -1137,7 +1241,7 @@ function estadoFlota(e,ahora){
   if(e.tramo.estado===1)return {k:"off",desde:e.tramo.fin,viejo};
   return {k:"off",desde:e.tramo.inicio||e.tramo.fin,viejo};
 }
-function setFiltroFlota(f){FLOTA_FILTRO=f;renderFlota();}
+function setFiltroFlota(f){FLOTA_FILTRO=f;renderFlota();if(FLOTA_VISTA==="mapa")renderFlotaMapa(true);}
 function renderFlota(){
   const tb=document.getElementById("flota-tbody");
   const sync=document.getElementById("flota-sync");
